@@ -29,7 +29,7 @@ export class TagBlockAppender {
   }
 
   /**
-   * 将伴生标签追加至指定块末尾
+   * 将相关标签追加至指定块末尾
    */
   public static async applyTagToBlockEnd(
     blockId: string,

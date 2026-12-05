@@ -1,9 +1,9 @@
 /**
- * 伴生标签智能推荐核心数据结构与配置接口
+ * 相关标签智能推荐核心数据结构与配置接口
  */
 
 export interface ITagCompanionCandidate {
-  /** 伴生标签名 */
+  /** 相关标签名 */
   label: string;
   /** 同块共现绝对频次 */
   weight: number;
@@ -14,7 +14,7 @@ export interface ITagCompanionCandidate {
 }
 
 export interface ITagCompanionConfig {
-  /** 是否启用伴生标签智能推荐 */
+  /** 是否启用相关标签智能推荐 */
   enabled: boolean;
   /** 触发模式：'input_only' (仅输入闭合 #) | 'dual' (输入闭合 # + 光标移入停留) */
   triggerMode: 'input_only' | 'dual';

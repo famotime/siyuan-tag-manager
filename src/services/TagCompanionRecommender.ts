@@ -3,7 +3,7 @@ import { DEFAULT_COMPANION_CONFIG } from '../types/companion';
 import { TagCompanionCache } from './TagCompanionCache';
 
 /**
- * 伴生标签推荐决策引擎
+ * 相关标签推荐决策引擎
  *
  * 核心职责：
  * 1. 结合当前编辑块上下文与已有打标标签，执行聚焦基准提取；

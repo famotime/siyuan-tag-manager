@@ -115,13 +115,13 @@
             </div>
           </section>
 
-          <!-- 分区二：伴生标签智能推荐 -->
+          <!-- 分区二：相关标签智能推荐 -->
           <section class="tm-settings-section" aria-labelledby="tm-settings-companion-heading">
             <header class="tm-settings-section-header">
               <div class="tm-settings-section-heading">
                 <SyLineIcon name="sparkles" :size="14" />
                 <h3 id="tm-settings-companion-heading" class="tm-settings-section-title">
-                  <label for="tm-companion-enabled-switch" class="tm-settings-switch-title">伴生标签智能推荐</label>
+                  <label for="tm-companion-enabled-switch" class="tm-settings-switch-title">相关标签智能推荐</label>
                 </h3>
                 <button
                   type="button"
@@ -145,7 +145,7 @@
                   type="checkbox"
                   role="switch"
                   class="b3-switch fn__flex-center tm-native-b3-switch"
-                  aria-label="启用伴生标签智能推荐"
+                  aria-label="启用相关标签智能推荐"
                 />
               </label>
             </header>
@@ -319,11 +319,11 @@ const TOOLTIPS = {
   modeRemove: '思源原生行为：彻底从段落中移除整个标签标记与文本内容。',
   modeReplace: '将标签前后的“#”统一替换为您指定的字符或文本，同时完整保留文字内容。',
   replaceWith: '当选择【用...替代#】时生效。例如输入 *，正文中的 #紧急# 将被替换为 *紧急*；留空则等同于仅剥离“#”。',
-  companionEnabled: '在编辑器输入标签或聚焦标签时，自动显示高频伴生标签浮条。',
-  triggerMode: '选择在编辑器中唤起伴生标签推荐浮条的交互时机。',
+  companionEnabled: '在编辑器输入标签或聚焦标签时，自动显示高频相关标签浮条。',
+  triggerMode: '选择在编辑器中唤起相关标签推荐浮条的交互时机。',
   triggerDual: '输入闭合 # 即时弹出，且光标移入已有标签停留后自动显示推荐。',
   triggerInputOnly: '仅在输入完闭合 # 时弹出，日常光标移动不打扰。',
-  maxCount: '浮条最多同时展示的伴生标签候选胶囊数量。',
+  maxCount: '浮条最多同时展示的相关标签候选胶囊数量。',
   minSimilarity: '过滤偶发共现的弱连接噪音（Jaccard 相似度），仅推荐高于该阈值的标签。',
   hoverDelay: '光标移入包含已有标签的段落块时，静止等待多久触发推荐。',
 } as const;

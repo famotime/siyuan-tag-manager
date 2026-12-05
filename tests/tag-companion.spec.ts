@@ -7,7 +7,7 @@ import { TagCompanionService } from '../src/services/TagCompanionService';
 import { TagCompanionOverlay } from '../src/services/TagCompanionOverlay';
 import type { ITagCompanionContext } from '../src/types/companion';
 
-describe('伴生标签智能推荐服务与算法测试', () => {
+describe('相关标签智能推荐服务与算法测试', () => {
   // 模拟图谱数据
   const mockGraphData: ITagGraphData = {
     nodes: [
@@ -147,7 +147,7 @@ describe('伴生标签智能推荐服务与算法测试', () => {
       expect(result[1].label).toBe('状态管理');
     });
 
-    it('当所有候选伴生标签已在块内存在时，返回空数组', () => {
+    it('当所有候选相关标签已在块内存在时，返回空数组', () => {
       const context: ITagCompanionContext = {
         targetLabel: 'React',
         blockId: 'block-2',

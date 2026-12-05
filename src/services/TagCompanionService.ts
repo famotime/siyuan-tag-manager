@@ -24,7 +24,7 @@ export interface ICompanionTargetContext {
 }
 
 /**
- * 伴生标签推荐触发与交互调度服务
+ * 相关标签推荐触发与交互调度服务
  *
  * 职责边界：全局事件检测（键盘输入态、鼠标悬浮、光标停留）、推荐编排与采纳写回。
  * 浮条视图挂载、气泡定位与 chip 注入委托给 TagCompanionOverlay。

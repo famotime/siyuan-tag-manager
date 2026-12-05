@@ -1091,7 +1091,7 @@ describe('UI 模块化拆分与组件集成契约测试', () => {
 
     expect(html).toContain('标签管家偏好设置');
     expect(html).toContain('标签删除行为');
-    expect(html).toContain('伴生标签智能推荐');
+    expect(html).toContain('相关标签智能推荐');
     expect(html).toContain('<fieldset');
     expect(html).toContain('<legend');
     expect(html).toContain('class="tm-radio-label tm-radio-option is-selected"');
@@ -1101,7 +1101,7 @@ describe('UI 模块化拆分与组件集成契约测试', () => {
     expect(html).toContain('tm-setting-inline');
     expect(html).toContain('for="tm-replace-with-input"');
     expect(html).toContain('data-tm-tooltip="默认推荐：将正文中的 #待办# 剥离为普通文本 待办，保留原有段落文字。"');
-    expect(html).toContain('data-tm-tooltip="在编辑器输入标签或聚焦标签时，自动显示高频伴生标签浮条。"');
+    expect(html).toContain('data-tm-tooltip="在编辑器输入标签或聚焦标签时，自动显示高频相关标签浮条。"');
     expect(html).toContain('id="tm-companion-enabled-switch" checked type="checkbox" role="switch" class="b3-switch');
     expect(html).toContain('已开启');
     expect(html).not.toContain('label class="b3-switch"');

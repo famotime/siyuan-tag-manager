@@ -7,7 +7,7 @@
       left: `${currentPosition.left}px`,
     }"
     role="toolbar"
-    aria-label="伴生标签智能推荐"
+    aria-label="相关标签智能推荐"
     @mousedown.stop
   >
     <div class="tm-companion-header">

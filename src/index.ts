@@ -151,7 +151,7 @@ export default class TagManagerPlugin extends Plugin {
     // 10. 启动全局正文拖拽打标签监听器（块级末尾追加模式）
     this.disposeDropListener = TagDropService.initGlobalDropListener();
 
-    // 11. 启动输入态基于共现图谱的伴生标签智能推荐调度服务
+    // 11. 启动输入态基于共现图谱的相关标签智能推荐调度服务
     TagCompanionService.init(localData?.companionConfig);
 
     // 12. 注册思源原生标准插件设置页（标签删除偏好）
@@ -210,7 +210,7 @@ export default class TagManagerPlugin extends Plugin {
     // 清理可能的独立批量打标弹窗
     closeStandaloneBatchModal();
 
-    // 停止伴生标签推荐服务
+    // 停止相关标签推荐服务
     TagCompanionService.destroy();
 
     // 停止正文 DOM 监听并清理装饰属性与样式
