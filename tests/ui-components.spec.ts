@@ -1053,6 +1053,39 @@ describe('UI 模块化拆分与组件集成契约测试', () => {
     expect(saved.scrollTop).toBe(320);
     expect(saved.lastClickedTag).toBe('tech/backend/python');
   });
+
+  it('TagSettingsModal 渲染时，选项应与单选框同行对齐且选项文字与说明文字有明确层级区分', async () => {
+    const TagSettingsModal = (await import('../src/components/dialogs/TagSettingsModal.vue')).default;
+
+    const html = await renderComponent(TagSettingsModal, {
+      visible: true,
+      config: {
+        mode: 'strip_hash',
+        replaceWith: '',
+      },
+    });
+
+    expect(html).toContain('标签管家偏好设置');
+    expect(html).toContain('<fieldset');
+    expect(html).toContain('<legend');
+    expect(html).toContain('class="is-selected tm-radio-label tm-radio-option"');
+    expect(html).toContain('name="tag-delete-mode"');
+    expect(html).toContain('tm-radio-option-title');
+    expect(html).toContain('tm-radio-option-desc');
+    expect(html).toContain('aria-describedby="mode-desc-strip"');
+    expect(html).toContain('tm-setting-inline');
+    expect(html).toContain('for="tm-replace-with-input"');
+
+    const replaceHtml = await renderComponent(TagSettingsModal, {
+      visible: true,
+      config: {
+        mode: 'replace_hash',
+        replaceWith: '*',
+      },
+    });
+    expect(replaceHtml).toContain('id="tm-replace-with-input" value="*"');
+    expect(replaceHtml).not.toContain('disabled');
+  });
 });
 
 
