@@ -195,4 +195,19 @@ describe('useModalOrchestration 弹窗编排', () => {
     expect(m.confirmDialog.value.visible).toBe(false);
     expect(m.confirmDialog.value.onConfirm).toBeNull();
   });
+
+  it('执行中的 batchDeleteModal 受 canClose 保护，完成后可被 Esc 关闭', () => {
+    const onEscapeFallback = vi.fn();
+    const m = useModalOrchestration({ onEscapeFallback });
+
+    m.batchDeleteModal.value.visible = true;
+    m.batchDeleteModal.value.executing = true;
+    m.handleGlobalKeydown(makeKey('Escape'));
+    expect(m.batchDeleteModal.value.visible).toBe(true);
+    expect(onEscapeFallback).not.toHaveBeenCalled();
+
+    m.batchDeleteModal.value.executing = false;
+    m.handleGlobalKeydown(makeKey('Escape'));
+    expect(m.batchDeleteModal.value.visible).toBe(false);
+  });
 });

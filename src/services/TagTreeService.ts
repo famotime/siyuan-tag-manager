@@ -270,4 +270,137 @@ export class TagTreeService {
     this.lastScrollTop = 0;
     this.lastClickedTag = null;
   }
+
+  /**
+   * 判断节点是否为纯虚拟父节点（即本身未作为真实标签出现在 allTags 中，仅由子路径构造）
+   */
+  public static isVirtualParentNode(label: string, allTags: ITagItem[]): boolean {
+    if (!label) return false;
+    return !allTags.some(t => t.label === label);
+  }
+
+  /**
+   * 收集指定父路径下的所有真实标签（含自身若真实存在 + 所有子孙真实标签）
+   */
+  public static collectDescendantRealLabels(parentLabel: string, allTags: ITagItem[]): string[] {
+    if (!parentLabel) return [];
+    const prefix = `${parentLabel}/`;
+    const seen = new Set<string>();
+    const result: string[] = [];
+    for (const tag of allTags) {
+      if ((tag.label === parentLabel || tag.label.startsWith(prefix)) && !seen.has(tag.label)) {
+        seen.add(tag.label);
+        result.push(tag.label);
+      }
+    }
+    return result;
+  }
+
+  /**
+   * 计算全景树中点击勾选框/多选行时的目标勾选集合：
+   * - 真实标签节点：独立切换自身
+   * - 纯虚拟父节点：自动展开切换其下所有真实子孙标签
+   */
+  public static resolveToggleNodeSelection(
+    currentSelected: string[],
+    nodeLabel: string,
+    allTags: ITagItem[],
+  ): string[] {
+    if (!nodeLabel) return [...currentSelected];
+
+    if (this.isVirtualParentNode(nodeLabel, allTags)) {
+      const descendants = this.collectDescendantRealLabels(nodeLabel, allTags);
+      if (descendants.length === 0) return [...currentSelected];
+      const selectedSet = new Set(currentSelected);
+      const allSelected = descendants.every(d => selectedSet.has(d));
+      if (allSelected) {
+        const descSet = new Set(descendants);
+        return currentSelected.filter(l => !descSet.has(l));
+      }
+      const next = [...currentSelected];
+      for (const d of descendants) {
+        if (!selectedSet.has(d)) {
+          selectedSet.add(d);
+          next.push(d);
+        }
+      }
+      return next;
+    }
+
+    const idx = currentSelected.indexOf(nodeLabel);
+    if (idx >= 0) {
+      return currentSelected.filter(l => l !== nodeLabel);
+    }
+    return [...currentSelected, nodeLabel];
+  }
+
+  /**
+   * 计算 Shift + 点击区间连选的真实标签列表（自动将区间内的纯虚拟父节点解析为真实子标签）
+   */
+  public static resolveRangeSelection(
+    visibleLabels: string[],
+    anchorLabel: string,
+    targetLabel: string,
+    allTags: ITagItem[],
+  ): string[] {
+    const startIdx = visibleLabels.indexOf(anchorLabel);
+    const endIdx = visibleLabels.indexOf(targetLabel);
+    if (startIdx === -1 || endIdx === -1) {
+      return this.resolveToggleNodeSelection([], targetLabel, allTags);
+    }
+
+    const [from, to] = startIdx <= endIdx ? [startIdx, endIdx] : [endIdx, startIdx];
+    const seen = new Set<string>();
+    const result: string[] = [];
+
+    for (let i = from; i <= to; i++) {
+      const lbl = visibleLabels[i];
+      if (this.isVirtualParentNode(lbl, allTags)) {
+        for (const d of this.collectDescendantRealLabels(lbl, allTags)) {
+          if (!seen.has(d)) {
+            seen.add(d);
+            result.push(d);
+          }
+        }
+      } else if (!seen.has(lbl)) {
+        seen.add(lbl);
+        result.push(lbl);
+      }
+    }
+
+    return result;
+  }
+
+  /**
+   * 统一多选状态转移（复选框点击、Ctrl/Meta 点击、Shift 连选、多选态行点击共用）
+   */
+  public static applyMultiSelect(options: {
+    currentSelected: string[];
+    anchorLabel: string | null;
+    targetLabel: string;
+    visibleLabels: string[];
+    allTags: ITagItem[];
+    shiftKey?: boolean;
+  }): { selected: string[]; anchorLabel: string | null } {
+    const { currentSelected, anchorLabel, targetLabel, visibleLabels, allTags, shiftKey } = options;
+
+    if (shiftKey && anchorLabel) {
+      const rangeLabels = this.resolveRangeSelection(visibleLabels, anchorLabel, targetLabel, allTags);
+      const merged = new Set(currentSelected);
+      for (const r of rangeLabels) {
+        merged.add(r);
+      }
+      const next = Array.from(merged);
+      return {
+        selected: next,
+        anchorLabel: next.length === 0 ? null : targetLabel,
+      };
+    }
+
+    const next = this.resolveToggleNodeSelection(currentSelected, targetLabel, allTags);
+    return {
+      selected: next,
+      anchorLabel: next.length === 0 ? null : targetLabel,
+    };
+  }
 }

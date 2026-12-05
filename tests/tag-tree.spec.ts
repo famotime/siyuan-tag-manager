@@ -159,4 +159,104 @@ describe('TagTreeService 树形构建与检索服务测试', () => {
       expect(TagTreeService.getSavedScrollPosition().lastClickedTag).toBeNull();
     });
   });
+
+  describe('多选管理节点联动与区间选择测试', () => {
+    it('isVirtualParentNode 能够区分纯虚拟父节点与真实存在的父标签', () => {
+      const allTags: ITagItem[] = [
+        { name: 'frontend', label: 'tech/frontend', count: 5, depth: 1 },
+        { name: 'backend', label: 'tech/backend', count: 3, depth: 1 },
+        { name: 'design', label: 'design', count: 2, depth: 0 },
+        { name: 'ui', label: 'design/ui', count: 4, depth: 1 },
+      ];
+
+      expect(TagTreeService.isVirtualParentNode('tech', allTags)).toBe(true);
+      expect(TagTreeService.isVirtualParentNode('design', allTags)).toBe(false);
+      expect(TagTreeService.isVirtualParentNode('tech/frontend', allTags)).toBe(false);
+    });
+
+    it('resolveToggleNodeSelection 点击真实父节点仅选中自身，点击纯虚拟父节点自动展开选中全部真实子标签', () => {
+      const allTags: ITagItem[] = [
+        { name: 'frontend', label: 'tech/frontend', count: 5, depth: 1 },
+        { name: 'backend', label: 'tech/backend', count: 3, depth: 1 },
+        { name: 'design', label: 'design', count: 2, depth: 0 },
+        { name: 'ui', label: 'design/ui', count: 4, depth: 1 },
+      ];
+
+      // 真实父节点 design：仅选中自己
+      const sel1 = TagTreeService.resolveToggleNodeSelection([], 'design', allTags);
+      expect(sel1).toEqual(['design']);
+
+      // 纯虚拟父节点 tech：自动选中其下全部真实子标签
+      const sel2 = TagTreeService.resolveToggleNodeSelection([], 'tech', allTags);
+      expect(sel2).toEqual(['tech/frontend', 'tech/backend']);
+
+      // 再次点击虚拟父节点 tech（子标签已全选）：取消其下全部子标签
+      const sel3 = TagTreeService.resolveToggleNodeSelection(sel2, 'tech', allTags);
+      expect(sel3).toEqual([]);
+    });
+
+    it('resolveRangeSelection 支持 Shift 区间连选并自动将纯虚拟父节点解析为真实子标签', () => {
+      const allTags: ITagItem[] = [
+        { name: 'alpha', label: 'alpha', count: 1, depth: 0 },
+        { name: 'sub1', label: 'virt/sub1', count: 2, depth: 1 },
+        { name: 'omega', label: 'omega', count: 3, depth: 0 },
+      ];
+      const visibleLabels = ['alpha', 'virt', 'virt/sub1', 'omega'];
+
+      const range = TagTreeService.resolveRangeSelection(visibleLabels, 'alpha', 'omega', allTags);
+      expect(range).toEqual(['alpha', 'virt/sub1', 'omega']);
+    });
+
+    it('applyMultiSelect 统一处理 Ctrl/复选框切换与 Shift 区间连选且行为完全一致', () => {
+      const allTags: ITagItem[] = [
+        { name: 'a', label: 'a', count: 1, depth: 0 },
+        { name: 'b', label: 'b', count: 1, depth: 0 },
+        { name: 'c', label: 'c', count: 1, depth: 0 },
+        { name: 'd', label: 'd', count: 1, depth: 0 },
+      ];
+      const visibleLabels = ['a', 'b', 'c', 'd'];
+
+      // 1. 首次切换选中 b
+      const s1 = TagTreeService.applyMultiSelect({
+        currentSelected: [],
+        anchorLabel: null,
+        targetLabel: 'b',
+        visibleLabels,
+        allTags,
+      });
+      expect(s1).toEqual({ selected: ['b'], anchorLabel: 'b' });
+
+      // 2. Shift 连选到 d（合并区间 b..d）
+      const s2 = TagTreeService.applyMultiSelect({
+        currentSelected: s1.selected,
+        anchorLabel: s1.anchorLabel,
+        targetLabel: 'd',
+        visibleLabels,
+        allTags,
+        shiftKey: true,
+      });
+      expect(s2).toEqual({ selected: ['b', 'c', 'd'], anchorLabel: 'd' });
+
+      // 3. 再次点击 c 取消勾选 c
+      const s3 = TagTreeService.applyMultiSelect({
+        currentSelected: s2.selected,
+        anchorLabel: s2.anchorLabel,
+        targetLabel: 'c',
+        visibleLabels,
+        allTags,
+      });
+      expect(s3).toEqual({ selected: ['b', 'd'], anchorLabel: 'c' });
+
+      // 4. 首次无锚点时按 Shift 点击 a，等价于单选切换 a 并建立锚点
+      const s4 = TagTreeService.applyMultiSelect({
+        currentSelected: [],
+        anchorLabel: null,
+        targetLabel: 'a',
+        visibleLabels,
+        allTags,
+        shiftKey: true,
+      });
+      expect(s4).toEqual({ selected: ['a'], anchorLabel: 'a' });
+    });
+  });
 });

@@ -418,6 +418,63 @@ describe('UI Composables 与状态管理规范化测试', () => {
       expect(metadataMap.value.has('DeleteMe')).toBe(false);
       expect(savedData).toBeDefined();
     });
+
+    it('handleBatchRemoveTags 批量删除后仅移除成功标签的元数据与自定义标签并持久化', async () => {
+      const { usePlugin } = await import('../src/main');
+      const { TagDeletionService } = await import('../src/services/TagDeletionService');
+      const { useTagData } = await import('../src/composables/useTagData');
+
+      vi.spyOn(TagDeletionService, 'executeBatchDeleteTags').mockResolvedValue({
+        success: false,
+        deletedTags: ['DelA'],
+        affectedBlocks: 2,
+        errors: ['DelB 失败'],
+      });
+
+      let savedData: any = {};
+      usePlugin({
+        loadData: async () => ({}),
+        saveData: async (_file: string, data: any) => {
+          savedData = data;
+        },
+      } as any);
+
+      const { metadataMap, customTags, handleBatchRemoveTags } = useTagData();
+      customTags.value = ['DelA', 'DelB', 'KeepC'];
+      metadataMap.value.set('DelA', { label: 'DelA', updatedAt: Date.now() });
+      metadataMap.value.set('DelB', { label: 'DelB', updatedAt: Date.now() });
+
+      const res = await handleBatchRemoveTags(['DelA', 'DelB']);
+      expect(res.deletedTags).toEqual(['DelA']);
+      expect(customTags.value).toEqual(['DelB', 'KeepC']);
+      expect(metadataMap.value.has('DelA')).toBe(false);
+      expect(metadataMap.value.has('DelB')).toBe(true);
+      expect(savedData.customTags).toEqual(['DelB', 'KeepC']);
+    });
+
+    it('addTagsToGroup 去重追加标签到已有标签组并持久化', async () => {
+      const { usePlugin } = await import('../src/main');
+      const { useTagData } = await import('../src/composables/useTagData');
+
+      let savedData: any = {};
+      usePlugin({
+        loadData: async () => ({}),
+        saveData: async (_file: string, data: any) => {
+          savedData = data;
+        },
+      } as any);
+
+      const { tagGroups, addTagsToGroup } = useTagData();
+      tagGroups.value = [
+        { id: 'g1', name: '常用栈', tags: ['vue', 'ts'], sortOrder: 0 },
+      ];
+
+      const res = await addTagsToGroup('g1', ['ts', 'vite', 'vitest']);
+      expect(res.success).toBe(true);
+      expect(res.addedCount).toBe(2);
+      expect(tagGroups.value[0].tags).toEqual(['vue', 'ts', 'vite', 'vitest']);
+      expect(savedData.tagGroups[0].tags).toEqual(['vue', 'ts', 'vite', 'vitest']);
+    });
   });
 
   describe('useTagFilter AND/OR 逻辑切换与即时刷新测试', () => {

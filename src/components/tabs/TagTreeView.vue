@@ -146,30 +146,105 @@
       </div>
 
       <div v-show="panoramaExpanded" class="tm-panorama-body fn__flex-1 fn__flex-column" style="display: flex; min-height: 0; overflow: hidden; background: var(--b3-theme-background);">
-        <!-- 多选状态控制横条 -->
-        <div v-if="selectedTags && selectedTags.length > 0" class="tm-selection-bar" style="margin: 4px 8px;">
+        <!-- 统一多选操作控制横条（Ctrl/Shift 或复选框勾选 >=1 项时浮现） -->
+        <div v-if="isMultiSelectMode" class="tm-selection-bar" style="margin: 4px 8px;" @click.stop>
           <div class="tm-selection-info">
             <SyLineIcon name="check-circle" :size="13" class="tm-selection-icon" />
             <span class="tm-selection-text">
-              已选 <strong>{{ selectedTags.length }}</strong> 个标签
+              已选 <strong>{{ multiSelectedTags.length }}</strong> 项
             </span>
+            <button
+              type="button"
+              class="tm-batch-link-btn"
+              v-tooltip="'全选当前可见标签'"
+              @click="selectAllVisibleMulti"
+            >
+              全选
+            </button>
+            <button
+              type="button"
+              class="tm-batch-link-btn"
+              v-tooltip="'清空当前多选 (Esc)'"
+              @click="clearMultiSelection"
+            >
+              取消
+            </button>
           </div>
           <div class="tm-selection-actions">
             <button
+              type="button"
               class="tm-view-filter-btn"
-              v-tooltip="'跳转至多维筛选查看匹配块记录'"
-              @click="handleSwitchToFilter"
+              v-tooltip="'将所选标签设为筛选条件并跳转查看结果'"
+              @click="emitBatchFilter"
             >
               <SyLineIcon name="filter-funnel" :size="12" />
-              <span>查看结果</span>
+              <span>筛选</span>
             </button>
             <button
-              class="tm-clear-filter-btn"
-              v-tooltip="'清空已选筛选标签'"
-              @click="emit('clear-selected')"
+              type="button"
+              class="tm-batch-action-btn"
+              v-tooltip="'将所选标签合并到同一规范标签'"
+              @click="emitBatchMerge"
             >
-              <SyLineIcon name="close" :size="12" />
-              <span>清空</span>
+              <SyLineIcon name="git-merge" :size="12" />
+              <span>合并</span>
+            </button>
+            <div class="tm-group-picker-anchor">
+              <button
+                type="button"
+                class="tm-batch-action-btn"
+                v-tooltip="'加入常用标签组'"
+                @click="toggleGroupPicker($event)"
+              >
+                <SyLineIcon name="layers-plus" :size="12" />
+                <span>加组</span>
+              </button>
+              <Teleport v-if="groupPickerVisible" to="body">
+                <div
+                  class="tm-group-picker-backdrop"
+                  @click.stop="groupPickerVisible = false"
+                ></div>
+                <div
+                  class="tm-group-picker-popover"
+                  :style="{ top: `${groupPickerPos.top}px`, left: `${groupPickerPos.left}px` }"
+                  @click.stop
+                >
+                  <div class="tm-group-picker-header">追加到常用标签组</div>
+                  <div v-if="!tagGroups || tagGroups.length === 0" class="tm-group-picker-empty">
+                    暂无已有标签组
+                  </div>
+                  <div class="tm-group-picker-list">
+                    <button
+                      v-for="group in tagGroups"
+                      :key="group.id"
+                      type="button"
+                      class="tm-group-picker-item"
+                      @click="handleAddToExistingGroup(group.id)"
+                    >
+                      <span class="tm-group-color-dot" :style="{ backgroundColor: group.color || 'var(--b3-theme-primary)' }"></span>
+                      <span class="tm-group-picker-name">{{ group.name }}</span>
+                      <span class="tm-group-picker-count">{{ group.tags.length }} 标</span>
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    class="tm-group-picker-item tm-group-picker-create"
+                    @click="handleCreateGroupFromSelection"
+                  >
+                    <SyLineIcon name="plus" :size="11" />
+                    <span>新建标签组并预填 ({{ multiSelectedTags.length }})</span>
+                  </button>
+                </div>
+              </Teleport>
+            </div>
+            <button
+              type="button"
+              class="tm-batch-action-btn tm-batch-action-btn--danger"
+              v-tooltip="'批量删除所选标签'"
+              @click="emitBatchRemove"
+            >
+              <SyLineIcon name="trash" :size="12" />
+              <span>删除</span>
             </button>
           </div>
         </div>
@@ -178,7 +253,10 @@
         <div
           ref="scrollerRef"
           class="tm-tree-scroller fn__flex-1"
-          :class="{ 'is-scroller-drag-over': isDraggingOverScrollerBlank && isDraggingSubTag }"
+          :class="{
+            'is-scroller-drag-over': isDraggingOverScrollerBlank && isDraggingSubTag,
+            'is-multi-select': isMultiSelectMode,
+          }"
           @scroll="handleScrollerScroll"
           @dragover="handleScrollerDragOver"
           @dragleave="handleScrollerDragLeave"
@@ -237,7 +315,7 @@
               :data-node-tag="node.label"
               class="tm-tree-node"
               :class="{
-                'is-selected': isTagSelected(node.label),
+                'is-selected': isNodeMultiChecked(node.label),
                 'is-drag-over-inside': dragIndicator?.nodeLabel === node.label && dragIndicator.position === 'inside',
                 'tm-node-highlight': highlightedTagLabel === node.label,
               }"
@@ -275,6 +353,22 @@
                 </span>
               </div>
 
+              <!-- 行首悬停多选框（与 Ctrl/Shift 多选完全统一） -->
+              <label
+                v-if="editingLabel !== node.label"
+                class="tm-node-checkbox-wrap"
+                v-tooltip="isVirtualNode(node.label) ? '选中/取消此分类下全部真实子标签' : '勾选多选（支持 Ctrl/Shift 连选）'"
+                @click.stop
+              >
+                <input
+                  type="checkbox"
+                  class="tm-node-checkbox"
+                  :checked="isNodeMultiChecked(node.label)"
+                  :indeterminate.prop="isNodeMultiIndeterminate(node.label)"
+                  @click="handleUnifiedMultiSelect(node.label, $event)"
+                />
+              </label>
+
               <!-- 展开/折叠箭头指示 -->
               <span
                 class="tm-node-expander"
@@ -292,7 +386,7 @@
               <div
                 v-if="editingLabel !== node.label"
                 class="tm-node-content"
-                @click="handleNodeTagClick(node.label, $event)"
+                @click="handleTreeRowClick(node.label, $event)"
               >
                 <span
                   class="tm-node-name"
@@ -300,11 +394,7 @@
                   :style="getTagStyle(node.label)"
                   :title="formatNodeTitle(node.label)"
                 >
-                  <!-- 选中指示勾选标记 -->
-                  <span v-if="isTagSelected(node.label)" class="tm-selected-check" v-tooltip="'已加入筛选条件'">
-                    <SyLineIcon name="check" :size="12" />
-                  </span>
-                  <span v-else-if="getTagIcon(node.label)" class="tm-custom-icon">{{ getTagIcon(node.label) }}</span>
+                  <span v-if="getTagIcon(node.label)" class="tm-custom-icon">{{ getTagIcon(node.label) }}</span>
                   <SyLineIcon v-else name="hash" :size="12" class="tm-default-hash" />
                   {{ node.name }}
                 </span>
@@ -353,6 +443,14 @@
 
               <!-- 操作区：即时筛选 + 定制色彩与别名 + 重命名标签 + 删除标签 + 更多菜单 -->
               <div v-if="editingLabel !== node.label" class="tm-node-actions">
+                <button
+                  v-if="isMultiSelectMode && hasSubTags(node.label) && !isVirtualNode(node.label)"
+                  class="tm-icon-btn tm-action-btn"
+                  v-tooltip="'连选此标签及全部子孙标签'"
+                  @click.stop="selectNodeSubtree(node.label)"
+                >
+                  <SyLineIcon name="folder-tree" :size="13" />
+                </button>
                 <button
                   class="tm-icon-btn tm-action-btn"
                   :class="{ 'is-active': isTagSelected(node.label) }"
@@ -650,7 +748,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref } from 'vue';
+import { computed, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue';
 import type { ITagItem, ITagGroup } from '../../types/tag';
 import type { IEscapeCloserEntry } from '../../composables/useModalOrchestration';
 import { TagTreeService } from '../../services/TagTreeService';
@@ -671,6 +769,8 @@ const props = withDefaults(
     getTagStyle: (label: string) => Record<string, string>;
     getTagIcon: (label: string) => string;
     selectedTags?: string[];
+    /** 初始多选列表（供测试与外部预置多选态） */
+    initialSelectedTags?: string[];
     tagGroups?: ITagGroup[];
     /** 注册本组件内部维护的局部可关闭面（拖拽确认框/级联重命名框/行内编辑态）到全局 Escape 关闭链 */
     registerEscapeCloser?: (entry: IEscapeCloserEntry) => () => void;
@@ -681,6 +781,7 @@ const props = withDefaults(
   }>(),
   {
     selectedTags: () => [],
+    initialSelectedTags: () => [],
     tagGroups: () => [],
     registerEscapeCloser: undefined,
     reparentExecutor: undefined,
@@ -703,6 +804,11 @@ const emit = defineEmits<{
   (e: 'remove-tag', label: string): void;
   (e: 'batch-reparent', moves: Array<{ oldLabel: string; newLabel: string }>): void;
   (e: 'rename-tag', oldLabel: string, newLabel: string): void;
+  (e: 'batch-filter-tags', labels: string[]): void;
+  (e: 'batch-remove-tags', labels: string[]): void;
+  (e: 'batch-merge-tags', labels: string[]): void;
+  (e: 'batch-add-to-group', groupId: string, labels: string[]): void;
+  (e: 'batch-create-group', labels: string[]): void;
 }>();
 
 // 行内就地重命名（状态、校验与级联确认抽离至 useInlineRename）
@@ -747,7 +853,6 @@ const {
   scrollerRef,
   handleScrollerScroll,
   handleNodeTagClick,
-  handleSwitchToFilter,
   restoreScrollPosition,
   saveCurrentPosition,
 } = useScrollPersistence({
@@ -809,6 +914,22 @@ const {
       : emit('batch-reparent', moves),
 });
 
+// 统一多选状态与关闭回调（前置声明以供 Escape 关闭链与节点标题格式化引用）
+const multiSelectedTags = ref<string[]>([...(props.initialSelectedTags || [])]);
+const lastMultiAnchor = ref<string | null>(
+  multiSelectedTags.value.length > 0 ? multiSelectedTags.value[multiSelectedTags.value.length - 1] : null,
+);
+const groupPickerVisible = ref(false);
+const groupPickerPos = ref<{ top: number; left: number }>({ top: 0, left: 0 });
+const multiSelectedSet = computed(() => new Set(multiSelectedTags.value));
+const isMultiSelectMode = computed(() => multiSelectedTags.value.length > 0);
+
+function clearMultiSelection() {
+  multiSelectedTags.value = [];
+  lastMultiAnchor.value = null;
+  groupPickerVisible.value = false;
+}
+
 // 本组件局部维护的可关闭面挂入全局 Escape 关闭链（否则按 Esc 会命中回退逻辑折叠整个面板）
 let unregisterEscapeClosers: Array<() => void> = [];
 
@@ -826,6 +947,14 @@ onMounted(() => {
     props.registerEscapeCloser({
       isVisible: () => editingLabel.value !== null,
       close: cancelInlineRename,
+    }),
+    props.registerEscapeCloser({
+      isVisible: () => groupPickerVisible.value,
+      close: () => { groupPickerVisible.value = false; },
+    }),
+    props.registerEscapeCloser({
+      isVisible: () => multiSelectedTags.value.length > 0,
+      close: clearMultiSelection,
     }),
   ];
 });
@@ -888,10 +1017,10 @@ function isTagSelected(label: string): boolean {
 }
 
 function formatNodeTitle(label: string): string {
-  if (isTagSelected(label)) {
-    return `${label}（已加入筛选；点击仅单选此项，按住 Ctrl/Shift 可取消选择）`;
+  if (isMultiSelectMode.value) {
+    return `${label}（多选模式：点击切换选中，Shift+点击连选）`;
   }
-  return `${label}（点击仅单选并跳转，按住 Ctrl/Shift 可多选加入筛选；可拖拽到正文打标或拖入其他标签归为子标签）`;
+  return `${label}（点击单选并跳转筛选；勾选框或按住 Ctrl/Shift 可多选执行筛选/合并/加组/删除；可拖拽归类或正文打标）`;
 }
 
 function hasSubTags(label: string): boolean {
@@ -982,5 +1111,158 @@ function handleCloudTagClick(label: string) {
 
 function handleCloudDragStart(tag: ITagItem, e: DragEvent) {
   startTagDrag(tag.label, e);
+}
+
+// ==========================================
+// 统一多选交互（Ctrl/Shift 与行首复选框完全一致）
+// ==========================================
+function toggleGroupPicker(event: MouseEvent) {
+  if (groupPickerVisible.value) {
+    groupPickerVisible.value = false;
+    return;
+  }
+  const target = event.currentTarget as HTMLElement | null;
+  if (target && typeof window !== 'undefined') {
+    const rect = target.getBoundingClientRect();
+    const popoverWidth = 210;
+    const vw = window.innerWidth || 1024;
+    const vh = window.innerHeight || 800;
+    let left = rect.left;
+    if (left + popoverWidth > vw - 8) {
+      left = rect.right - popoverWidth;
+    }
+    left = Math.max(8, Math.min(left, vw - popoverWidth - 8));
+
+    const estimatedHeight = Math.min(260, 74 + Math.max(1, props.tagGroups?.length || 0) * 30);
+    let top = rect.bottom + 4;
+    if (top + estimatedHeight > vh - 8) {
+      top = Math.max(8, rect.top - estimatedHeight - 4);
+    }
+    groupPickerPos.value = { top, left };
+  }
+  groupPickerVisible.value = true;
+}
+
+watch(
+  () => props.allTags,
+  (tags) => {
+    if (multiSelectedTags.value.length === 0) return;
+    const validSet = new Set(tags.map(t => t.label));
+    const pruned = multiSelectedTags.value.filter(l => validSet.has(l));
+    if (pruned.length !== multiSelectedTags.value.length) {
+      multiSelectedTags.value = pruned;
+      if (pruned.length === 0) {
+        groupPickerVisible.value = false;
+        lastMultiAnchor.value = null;
+      }
+    }
+  },
+);
+
+function isVirtualNode(label: string): boolean {
+  return TagTreeService.isVirtualParentNode(label, virtualAllTags.value);
+}
+
+function isNodeMultiChecked(label: string): boolean {
+  if (isVirtualNode(label)) {
+    const descendants = TagTreeService.collectDescendantRealLabels(label, virtualAllTags.value);
+    return descendants.length > 0 && descendants.every(d => multiSelectedSet.value.has(d));
+  }
+  return multiSelectedSet.value.has(label);
+}
+
+function isNodeMultiIndeterminate(label: string): boolean {
+  if (!isVirtualNode(label)) return false;
+  const descendants = TagTreeService.collectDescendantRealLabels(label, virtualAllTags.value);
+  if (descendants.length === 0) return false;
+  const count = descendants.filter(d => multiSelectedSet.value.has(d)).length;
+  return count > 0 && count < descendants.length;
+}
+
+function handleUnifiedMultiSelect(label: string, event?: MouseEvent) {
+  saveCurrentPosition(label);
+  const visibleLabels = displayTreeNodes.value
+    .filter(n => isNodeVisible(n))
+    .map(n => n.label);
+  const next = TagTreeService.applyMultiSelect({
+    currentSelected: multiSelectedTags.value,
+    anchorLabel: lastMultiAnchor.value,
+    targetLabel: label,
+    visibleLabels,
+    allTags: virtualAllTags.value,
+    shiftKey: Boolean(event?.shiftKey),
+  });
+  multiSelectedTags.value = next.selected;
+  lastMultiAnchor.value = next.anchorLabel;
+  if (next.selected.length === 0) {
+    groupPickerVisible.value = false;
+  }
+}
+
+function handleTreeRowClick(label: string, event: MouseEvent) {
+  const hasModifier = Boolean(event && (event.ctrlKey || event.metaKey || event.shiftKey));
+  if (hasModifier || isMultiSelectMode.value) {
+    handleUnifiedMultiSelect(label, event);
+    return;
+  }
+  handleNodeTagClick(label, event);
+}
+
+function selectNodeSubtree(parentLabel: string) {
+  const descendants = TagTreeService.collectDescendantRealLabels(parentLabel, virtualAllTags.value);
+  const merged = new Set(multiSelectedTags.value);
+  for (const d of descendants) {
+    merged.add(d);
+  }
+  multiSelectedTags.value = Array.from(merged);
+  lastMultiAnchor.value = parentLabel;
+}
+
+function selectAllVisibleMulti() {
+  const visibleLabels = displayTreeNodes.value
+    .filter(n => isNodeVisible(n))
+    .map(n => n.label);
+  const next = new Set(multiSelectedTags.value);
+  for (const lbl of visibleLabels) {
+    if (isVirtualNode(lbl)) {
+      for (const d of TagTreeService.collectDescendantRealLabels(lbl, virtualAllTags.value)) {
+        next.add(d);
+      }
+    } else {
+      next.add(lbl);
+    }
+  }
+  multiSelectedTags.value = Array.from(next);
+}
+
+function emitBatchFilter() {
+  if (multiSelectedTags.value.length === 0) return;
+  groupPickerVisible.value = false;
+  saveCurrentPosition();
+  emit('batch-filter-tags', [...multiSelectedTags.value]);
+}
+
+function emitBatchRemove() {
+  if (multiSelectedTags.value.length === 0) return;
+  groupPickerVisible.value = false;
+  emit('batch-remove-tags', [...multiSelectedTags.value]);
+}
+
+function emitBatchMerge() {
+  if (multiSelectedTags.value.length === 0) return;
+  groupPickerVisible.value = false;
+  emit('batch-merge-tags', [...multiSelectedTags.value]);
+}
+
+function handleAddToExistingGroup(groupId: string) {
+  if (multiSelectedTags.value.length === 0) return;
+  emit('batch-add-to-group', groupId, [...multiSelectedTags.value]);
+  groupPickerVisible.value = false;
+}
+
+function handleCreateGroupFromSelection() {
+  if (multiSelectedTags.value.length === 0) return;
+  groupPickerVisible.value = false;
+  emit('batch-create-group', [...multiSelectedTags.value]);
 }
 </script>

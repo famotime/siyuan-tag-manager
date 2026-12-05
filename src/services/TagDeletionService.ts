@@ -1,6 +1,12 @@
 import { TagApiClient } from './TagApiClient';
 import { stripTagHash, parseIalTags, escapeSql } from '../utils/tagText';
-import type { ITagDeleteConfig, ITagDeleteResult } from '../types/tag';
+import type {
+  ITagBatchDeleteResult,
+  ITagDeleteConfig,
+  ITagDeleteImpact,
+  ITagDeleteResult,
+  ITagItem,
+} from '../types/tag';
 import { DEFAULT_TAG_DELETE_CONFIG } from '../types/tag';
 
 /**
@@ -187,6 +193,219 @@ export class TagDeletionService {
         success: false,
         affectedBlocks,
         errors: [...errors, `删除标签全局任务异常: ${err.message || err}`],
+      };
+    }
+  }
+
+  /**
+   * 清洗并去重标签名列表（保持首次出现顺序）
+   */
+  public static normalizeUniqueLabels(labels: string[]): string[] {
+    const seen = new Set<string>();
+    const result: string[] = [];
+    for (const raw of labels || []) {
+      const clean = stripTagHash(raw);
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        result.push(clean);
+      }
+    }
+    return result;
+  }
+
+  /**
+   * 查询删除指定标签集合前的影响范围（非重复块数与文档数）
+   * - 单标签优先复用内存中的 blockCount / docCount
+   * - 多标签通过 SQL DISTINCT 聚合精确去重，失败时降级为内存估算
+   */
+  public static async queryDeleteImpact(
+    labels: string[],
+    allTags: ITagItem[] = [],
+    client: typeof TagApiClient = TagApiClient,
+  ): Promise<ITagDeleteImpact> {
+    const cleanLabels = TagDeletionService.normalizeUniqueLabels(labels);
+    if (cleanLabels.length === 0) {
+      return { blockCount: 0, docCount: 0, tagCount: 0, estimated: false };
+    }
+
+    const tagMap = new Map<string, ITagItem>();
+    for (const item of allTags) {
+      tagMap.set(item.label, item);
+    }
+
+    if (cleanLabels.length === 1) {
+      const hit = tagMap.get(cleanLabels[0]);
+      if (hit && hit.blockCount !== undefined && hit.docCount !== undefined) {
+        return {
+          blockCount: hit.blockCount,
+          docCount: hit.docCount,
+          tagCount: 1,
+          estimated: false,
+        };
+      }
+    }
+
+    try {
+      const inClause = cleanLabels.map(l => `'${escapeSql(l)}'`).join(', ');
+      const sql = `SELECT count(DISTINCT b.id) AS block_count, count(DISTINCT b.root_id) AS doc_count `
+        + `FROM spans s `
+        + `INNER JOIN blocks b ON s.block_id = b.id `
+        + `WHERE s.type LIKE '%tag%' AND s.content IN (${inClause});`;
+
+      const rows = await client.sqlQuery<{ block_count?: number; doc_count?: number }>(sql);
+      return {
+        blockCount: Number(rows?.[0]?.block_count ?? 0),
+        docCount: Number(rows?.[0]?.doc_count ?? 0),
+        tagCount: cleanLabels.length,
+        estimated: false,
+      };
+    } catch {
+      let blockCount = 0;
+      let docCount = 0;
+      for (const lbl of cleanLabels) {
+        const hit = tagMap.get(lbl);
+        if (hit) {
+          blockCount += hit.blockCount ?? hit.count ?? 0;
+          docCount += hit.docCount ?? hit.count ?? 0;
+        }
+      }
+      return {
+        blockCount,
+        docCount,
+        tagCount: cleanLabels.length,
+        estimated: true,
+      };
+    }
+  }
+
+  /**
+   * 批量删除多个标签（支持进度回调与正文/文档属性合并写回优化）
+   */
+  public static async executeBatchDeleteTags(
+    labels: string[],
+    config: ITagDeleteConfig,
+    onProgress?: (current: number, total: number, currentLabel: string) => void,
+    client: typeof TagApiClient = TagApiClient,
+  ): Promise<ITagBatchDeleteResult> {
+    const cleanLabels = TagDeletionService.normalizeUniqueLabels(labels);
+    if (cleanLabels.length === 0) {
+      return { success: true, affectedBlocks: 0, deletedTags: [], errors: [] };
+    }
+
+    const mode = config?.mode || DEFAULT_TAG_DELETE_CONFIG.mode;
+    const total = cleanLabels.length;
+
+    // 彻底删除模式：逐个调用内核 removeTag（内核自带历史生成与防抖，逐条汇报进度）
+    if (mode === 'remove_all') {
+      const errors: string[] = [];
+      const deletedTags: string[] = [];
+      let affectedBlocks = 0;
+
+      for (let i = 0; i < total; i++) {
+        const label = cleanLabels[i];
+        onProgress?.(i + 1, total, label);
+        try {
+          await client.removeTag(label);
+          deletedTags.push(label);
+          affectedBlocks++;
+        } catch (err: any) {
+          errors.push(`删除标签 "${label}" 失败: ${err?.message || err}`);
+        }
+      }
+
+      return {
+        success: errors.length === 0,
+        affectedBlocks,
+        deletedTags,
+        errors,
+      };
+    }
+
+    // strip_hash / replace_hash 模式：按块与文档合并更新，避免同块多次读写竞争
+    const errors: string[] = [];
+    let affectedBlocks = 0;
+    const inClause = cleanLabels.map(l => `'${escapeSql(l)}'`).join(', ');
+    const targetSet = new Set(cleanLabels);
+
+    try {
+      onProgress?.(0, total, cleanLabels[0]);
+
+      const blockQuerySql = `SELECT b.id, b.type, b.markdown `
+        + `FROM spans s `
+        + `INNER JOIN blocks b ON s.block_id = b.id `
+        + `WHERE s.type LIKE '%tag%' AND s.content IN (${inClause}) AND b.type != 'd' `
+        + `GROUP BY b.id;`;
+
+      const blockRows: Array<{ id: string; type: string; markdown: string }> =
+        await client.sqlQuery<{ id: string; type: string; markdown: string }>(blockQuerySql).catch(() => []);
+
+      const docQuerySql = `SELECT id, ial FROM blocks WHERE type = 'd' AND ial LIKE '%tags=%';`;
+      const docRows: Array<{ id: string; ial: string }> =
+        await client.sqlQuery<{ id: string; ial: string }>(docQuerySql).catch(() => []);
+
+      const totalOps = Math.max(1, blockRows.length + docRows.length);
+      let completedOps = 0;
+      const reportOpProgress = () => {
+        completedOps++;
+        const mappedStep = Math.min(total, Math.max(1, Math.ceil((completedOps / totalOps) * total)));
+        onProgress?.(mappedStep, total, cleanLabels[mappedStep - 1]);
+      };
+
+      for (const row of blockRows) {
+        try {
+          let currentMd = row.markdown;
+          if (!currentMd) {
+            currentMd = await client.getBlockMarkdown(row.id);
+          }
+          let updatedMd = currentMd;
+          for (const lbl of cleanLabels) {
+            updatedMd = TagDeletionService.formatMarkdownForTagDeletion(updatedMd, lbl, config);
+          }
+          if (updatedMd !== currentMd) {
+            await client.updateBlock(row.id, updatedMd);
+            affectedBlocks++;
+          }
+        } catch (blockErr: any) {
+          errors.push(`更新正文块 [${row.id}] 失败: ${blockErr?.message || blockErr}`);
+        }
+        reportOpProgress();
+      }
+
+      for (const doc of docRows) {
+        try {
+          const rawTags = parseIalTags(doc.ial);
+          if (rawTags) {
+            const tagsList = rawTags.split(',').map(t => t.trim());
+            const matched = tagsList.filter(t => targetSet.has(t));
+            if (matched.length > 0) {
+              let cleanedTags = rawTags;
+              for (const lbl of matched) {
+                cleanedTags = TagDeletionService.cleanDocTagsAttr(cleanedTags, lbl);
+              }
+              await client.setBlockAttrs(doc.id, { tags: cleanedTags });
+              affectedBlocks++;
+            }
+          }
+        } catch (docErr: any) {
+          errors.push(`更新文档属性 [${doc.id}] 失败: ${docErr?.message || docErr}`);
+        }
+        reportOpProgress();
+      }
+
+      onProgress?.(total, total, cleanLabels[total - 1]);
+
+      return {
+        success: errors.length === 0,
+        affectedBlocks,
+        deletedTags: errors.length === 0 ? [...cleanLabels] : [],
+        errors,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        affectedBlocks,
+        deletedTags: [],
+        errors: [...errors, `批量删除标签任务异常: ${err?.message || err}`],
       };
     }
   }

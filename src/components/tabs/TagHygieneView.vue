@@ -62,6 +62,51 @@
           <span>标签规范与冲突治理</span>
           <span class="tm-section-badge">{{ filteredIssues.length }}</span>
         </div>
+        <div v-if="cleanableFilteredLabels.length > 0" class="tm-hygiene-quick-tools">
+          <button
+            v-if="zeroRefLabels.length > 0"
+            type="button"
+            class="tm-hygiene-chip-btn"
+            v-tooltip="'仅一键选中当前列表中的 0 引用孤儿标签（安全无引用）'"
+            @click="selectZeroRefOrphans"
+          >
+            <SyLineIcon name="check-circle" :size="11" />
+            <span>选中 0 引用孤儿 ({{ zeroRefLabels.length }})</span>
+          </button>
+          <button
+            type="button"
+            class="tm-hygiene-chip-btn"
+            v-tooltip="isAllCleanableSelected ? '取消全选当前可清理项' : '全选当前筛选列表中可清理项'"
+            @click="toggleSelectAllCleanable"
+          >
+            <span>{{ isAllCleanableSelected ? '取消全选' : `全选可清理 (${cleanableFilteredLabels.length})` }}</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 批量清理控制栏 -->
+      <div v-if="selectedIssueTags.length > 0" class="tm-hygiene-batch-bar">
+        <div class="tm-hygiene-batch-info">
+          <SyLineIcon name="check-circle" :size="13" />
+          <span>已选中 <strong>{{ selectedIssueTags.length }}</strong> 个待清理标签</span>
+        </div>
+        <div class="tm-hygiene-batch-actions">
+          <button
+            type="button"
+            class="tm-hygiene-chip-btn"
+            @click="clearSelectedIssues"
+          >
+            清空
+          </button>
+          <button
+            type="button"
+            class="tm-hygiene-batch-delete-btn"
+            @click="emitBatchRemove"
+          >
+            <SyLineIcon name="trash" :size="12" />
+            <span>批量清理 ({{ selectedIssueTags.length }})</span>
+          </button>
+        </div>
       </div>
 
       <div v-if="filteredIssues.length === 0" class="tm-empty-success">
@@ -74,8 +119,21 @@
         v-for="issue in filteredIssues"
         :key="issue.primaryLabel + issue.type + (issue.subType || '')"
         class="tm-issue-card"
-        :class="`is-${issue.severity}`"
+        :class="[`is-${issue.severity}`, { 'is-issue-selected': isIssueSelected(issue.primaryLabel) }]"
       >
+        <label
+          v-if="isCleanableIssue(issue)"
+          class="tm-issue-checkbox-wrap"
+          v-tooltip="'勾选加入批量清理'"
+          @click.stop
+        >
+          <input
+            type="checkbox"
+            class="tm-issue-checkbox"
+            :checked="isIssueSelected(issue.primaryLabel)"
+            @change="toggleIssueSelection(issue.primaryLabel)"
+          />
+        </label>
         <div class="tm-issue-icon">
           <SyLineIcon
             :name="issue.type === 'similar_conflict' || issue.type === 'case_conflict' ? 'alert-triangle' : (issue.type === 'invalid_norm' ? 'alert-triangle' : 'info')"
@@ -145,7 +203,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import type { ITagHealthReport, ITagHealthIssue, ITagItem } from '../../types/tag';
 import TagRefPromotePanel from './TagRefPromotePanel.vue';
 import SyLineIcon from '../SiyuanTheme/SyLineIcon.vue';
@@ -166,6 +224,7 @@ const emit = defineEmits<{
   (e: 'open-rename', label: string): void;
   (e: 'auto-normalize', label: string, target?: string): void;
   (e: 'refresh-tags'): void;
+  (e: 'batch-remove-tags', labels: string[]): void;
 }>();
 
 // 治理分类过滤状态
@@ -195,6 +254,95 @@ const filteredIssues = computed(() => {
   }
   return issues;
 });
+
+const selectedIssueTags = ref<string[]>([]);
+const selectedIssueSet = computed(() => new Set(selectedIssueTags.value));
+
+function isCleanableIssue(issue: ITagHealthIssue): boolean {
+  return issue.suggestedAction === 'clean' || issue.type === 'low_frequency' || issue.type === 'invalid_norm';
+}
+
+const cleanableFilteredLabels = computed(() => {
+  const seen = new Set<string>();
+  const labels: string[] = [];
+  for (const issue of filteredIssues.value) {
+    if (isCleanableIssue(issue) && !seen.has(issue.primaryLabel)) {
+      seen.add(issue.primaryLabel);
+      labels.push(issue.primaryLabel);
+    }
+  }
+  return labels;
+});
+
+const zeroRefLabels = computed(() => {
+  const seen = new Set<string>();
+  const labels: string[] = [];
+  for (const issue of filteredIssues.value) {
+    if ((issue.subType === 'zero_ref' || issue.type === 'orphan') && !seen.has(issue.primaryLabel)) {
+      seen.add(issue.primaryLabel);
+      labels.push(issue.primaryLabel);
+    }
+  }
+  return labels;
+});
+
+const isAllCleanableSelected = computed(() => {
+  return cleanableFilteredLabels.value.length > 0
+    && cleanableFilteredLabels.value.every(l => selectedIssueSet.value.has(l));
+});
+
+watch(
+  () => props.healthResult?.issues,
+  (issues) => {
+    if (selectedIssueTags.value.length === 0) return;
+    const validCleanable = new Set(
+      (issues || []).filter(i => isCleanableIssue(i)).map(i => i.primaryLabel),
+    );
+    selectedIssueTags.value = selectedIssueTags.value.filter(l => validCleanable.has(l));
+  },
+);
+
+function isIssueSelected(label: string): boolean {
+  return selectedIssueSet.value.has(label);
+}
+
+function toggleIssueSelection(label: string) {
+  if (selectedIssueSet.value.has(label)) {
+    selectedIssueTags.value = selectedIssueTags.value.filter(l => l !== label);
+  } else {
+    selectedIssueTags.value = [...selectedIssueTags.value, label];
+  }
+}
+
+function toggleSelectAllCleanable() {
+  if (isAllCleanableSelected.value) {
+    const cleanSet = new Set(cleanableFilteredLabels.value);
+    selectedIssueTags.value = selectedIssueTags.value.filter(l => !cleanSet.has(l));
+  } else {
+    const next = new Set(selectedIssueTags.value);
+    for (const lbl of cleanableFilteredLabels.value) {
+      next.add(lbl);
+    }
+    selectedIssueTags.value = Array.from(next);
+  }
+}
+
+function selectZeroRefOrphans() {
+  const next = new Set(selectedIssueTags.value);
+  for (const lbl of zeroRefLabels.value) {
+    next.add(lbl);
+  }
+  selectedIssueTags.value = Array.from(next);
+}
+
+function clearSelectedIssues() {
+  selectedIssueTags.value = [];
+}
+
+function emitBatchRemove() {
+  if (selectedIssueTags.value.length === 0) return;
+  emit('batch-remove-tags', [...selectedIssueTags.value]);
+}
 
 function formatSubType(subType?: string): string {
   switch (subType) {

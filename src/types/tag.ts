@@ -262,6 +262,28 @@ export interface ITagDeleteResult {
 }
 
 /**
+ * 删除标签前的影响范围统计结果（块与文档去重）
+ */
+export interface ITagDeleteImpact {
+  /** 受影响的非重复块数 */
+  blockCount: number;
+  /** 受影响的非重复文档数 */
+  docCount: number;
+  /** 本次待处理的标签个数 */
+  tagCount: number;
+  /** 是否为 SQL 降级后的估算统计 */
+  estimated: boolean;
+}
+
+/**
+ * 批量删除标签执行结果
+ */
+export interface ITagBatchDeleteResult extends ITagDeleteResult {
+  /** 成功完成清理的标签名列表 */
+  deletedTags: string[];
+}
+
+/**
  * 默认标签删除配置
  */
 export const DEFAULT_TAG_DELETE_CONFIG: Readonly<ITagDeleteConfig> = {

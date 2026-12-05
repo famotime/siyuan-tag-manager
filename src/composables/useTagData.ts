@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue';
 import { showMessage } from 'siyuan';
 import type {
+  ITagBatchDeleteResult,
   ITagDeleteConfig,
   ITagGroup,
   ITagItem,
@@ -19,6 +20,7 @@ import { TagCreationService } from '../services/TagCreationService';
 import { TagCompanionService } from '../services/TagCompanionService';
 import { TagCompanionCache } from '../services/TagCompanionCache';
 import { TagDeletionService } from '../services/TagDeletionService';
+import { TagGroupService } from '../services/TagGroupService';
 import { TagConfigStore } from '../services/TagConfigStore';
 import { savedViews as sharedSavedViews } from './useTagFilter';
 
@@ -234,19 +236,25 @@ export function useTagData() {
     return { success: true, label };
   }
 
+  /**
+   * 清理已删除标签在本地侧面板自定义标签与元数据中的残留记录
+   */
+  function cleanupDeletedTagsLocalState(labels: string[]) {
+    if (!labels || labels.length === 0) return;
+    const lowerSet = new Set(labels.map(l => l.toLowerCase()));
+    customTags.value = customTags.value.filter(t => !lowerSet.has(t.toLowerCase()));
+    for (const label of labels) {
+      if (metadataMap.value.has(label)) {
+        metadataMap.value.delete(label);
+      }
+    }
+  }
+
   async function handleRemoveTag(label: string): Promise<boolean> {
     // 确认交互统一由调用层（App 的自绘确认模态）完成，此处专注执行删除
     beginLoading();
     try {
-      // 1. 若在 customTags 中，将其剔除
-      if (customTags.value.some(t => t.toLowerCase() === label.toLowerCase())) {
-        customTags.value = customTags.value.filter(t => t.toLowerCase() !== label.toLowerCase());
-      }
-
-      // 2. 若在元数据中，将其删除
-      if (metadataMap.value.has(label)) {
-        metadataMap.value.delete(label);
-      }
+      cleanupDeletedTagsLocalState([label]);
 
       // 3. 执行标签删除（非文档级按配置剥离/替换/删除，文档级更新属性）
       const result = await TagDeletionService.executeDeleteTag(label, tagDeleteConfig.value);
@@ -273,6 +281,106 @@ export function useTagData() {
     } finally {
       endLoading();
     }
+  }
+
+  /**
+   * 批量删除多个标签，仅对成功清理的标签移除本地元数据/自定义标签残留
+   */
+  async function handleBatchRemoveTags(
+    labels: string[],
+    onProgress?: (current: number, total: number, currentLabel: string) => void,
+  ): Promise<ITagBatchDeleteResult> {
+    const cleanLabels = TagDeletionService.normalizeUniqueLabels(labels);
+    if (cleanLabels.length === 0) {
+      return { success: true, affectedBlocks: 0, deletedTags: [], errors: [] };
+    }
+
+    beginLoading();
+    try {
+      const res = await TagDeletionService.executeBatchDeleteTags(
+        cleanLabels,
+        tagDeleteConfig.value,
+        onProgress,
+      );
+
+      if (res.deletedTags.length > 0) {
+        cleanupDeletedTagsLocalState(res.deletedTags);
+        await persistConfig();
+        TagCompanionCache.markDirty();
+      }
+
+      if (res.errors.length > 0) {
+        showMessage(
+          `批量清理完成 ${res.deletedTags.length}/${cleanLabels.length} 个标签，另有 ${res.errors.length} 处遇到异常`,
+          5000,
+          'error',
+        );
+      } else if (res.affectedBlocks > 0) {
+        showMessage(
+          `已批量清理 ${res.deletedTags.length} 个标签，共处理 ${res.affectedBlocks} 处引用`,
+          3500,
+          'info',
+        );
+      } else {
+        showMessage(`已批量清理 ${res.deletedTags.length} 个标签`, 3000, 'info');
+      }
+
+      return res;
+    } catch (err: any) {
+      const msg = err?.message || String(err);
+      showMessage(`批量删除标签失败: ${msg}`, 4000, 'error');
+      return {
+        success: false,
+        affectedBlocks: 0,
+        deletedTags: [],
+        errors: [msg],
+      };
+    } finally {
+      endLoading();
+    }
+  }
+
+  /**
+   * 将一组标签去重追加到指定已有标签组并持久化
+   */
+  async function addTagsToGroup(
+    groupId: string,
+    tagsToAdd: string[],
+    savedViews?: any[],
+  ): Promise<{ success: boolean; addedCount: number; error?: string }> {
+    const group = tagGroups.value.find(g => g.id === groupId);
+    if (!group) {
+      return { success: false, addedCount: 0, error: '未找到目标标签组' };
+    }
+
+    const existingSet = new Set(group.tags);
+    const additions: string[] = [];
+    for (const raw of tagsToAdd) {
+      const clean = TagGroupService.cleanTag(raw);
+      if (clean && !existingSet.has(clean)) {
+        existingSet.add(clean);
+        additions.push(clean);
+      }
+    }
+
+    if (additions.length === 0) {
+      return { success: true, addedCount: 0 };
+    }
+
+    const nextTags = [...group.tags, ...additions];
+    const res = TagGroupService.updateGroup(tagGroups.value, groupId, {
+      name: group.name,
+      tags: nextTags,
+      color: group.color,
+      icon: group.icon,
+    });
+
+    if (res.error) {
+      return { success: false, addedCount: 0, error: res.error };
+    }
+
+    await saveTagGroups(res.groups, savedViews);
+    return { success: true, addedCount: additions.length };
   }
 
   async function handleConvertToDoc(label: string) {
@@ -583,7 +691,9 @@ export function useTagData() {
     saveTagMetadata,
     tagGroups,
     saveTagGroups,
+    addTagsToGroup,
     handleRemoveTag,
+    handleBatchRemoveTags,
     handleConvertToDoc,
     handleBatchReparent,
     handleRenameTag,

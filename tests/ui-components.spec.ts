@@ -175,7 +175,7 @@ describe('UI 模块化拆分与组件集成契约测试', () => {
     expect(graphHtml).not.toContain('b3-button--outline');
   });
 
-  it('TagTreeView 渲染时，选中的标签节点应具备 is-selected 样式类并展示多选控制条', async () => {
+  it('TagTreeView 渲染时，统一多选态下节点具备 is-selected 并展示集齐筛选/合并/加组/删除的单一控制条', async () => {
     const { renderToString } = await import('vue/server-renderer');
     const { createSSRApp } = await import('vue');
 
@@ -185,7 +185,7 @@ describe('UI 模块化拆分与组件集成契约测试', () => {
         { name: 'react', label: 'react', count: 5, depth: 0 },
       ],
       loading: false,
-      selectedTags: ['vue'],
+      initialSelectedTags: ['vue'],
       getTagStyle: () => ({}),
       getTagIcon: () => '',
     });
@@ -194,8 +194,14 @@ describe('UI 模块化拆分与组件集成契约测试', () => {
 
     const html = await renderToString(app);
     expect(html).toContain('is-selected');
+    expect(html).toContain('is-multi-select');
     expect(html).toContain('tm-selection-bar');
+    expect(html).not.toContain('tm-batch-manage-bar');
     expect(html).toContain('已选');
+    expect(html).toContain('筛选');
+    expect(html).toContain('合并');
+    expect(html).toContain('加组');
+    expect(html).toContain('删除');
   });
 
   it('TagTreeView 节点操作区应渲染重命名编辑按钮，具备 sy-line-icon--edit 图标', async () => {
@@ -1122,6 +1128,121 @@ describe('UI 模块化拆分与组件集成契约测试', () => {
     expect(replaceHtml).toContain('已关闭');
     expect(replaceHtml).not.toContain('disabled');
     expect(replaceHtml).not.toContain('name="companion-trigger-mode"');
+  });
+
+  it('TagBatchDeleteModal 渲染影响统计（N 块 / M 文档）、删除模式与执行进度条', async () => {
+    const { renderToString } = await import('vue/server-renderer');
+    const { createSSRApp } = await import('vue');
+    const TagBatchDeleteModal = (await import('../src/components/dialogs/TagBatchDeleteModal.vue')).default;
+
+    const app = createSSRApp(TagBatchDeleteModal, {
+      state: {
+        visible: true,
+        labels: ['碎片1', '碎片2', '碎片3'],
+        impact: { blockCount: 14, docCount: 6, tagCount: 3, estimated: false },
+        loadingImpact: false,
+        executing: true,
+        progressCurrent: 2,
+        progressTotal: 3,
+        currentLabel: '碎片2',
+      },
+      deleteMode: 'strip_hash',
+      deleteModeDescription: '保留文字并剥离#',
+    });
+
+    const html = await renderToString(app);
+    expect(html).toContain('批量删除 3 个标签');
+    expect(html).toContain('#碎片1#');
+    expect(html).toContain('将影响 <strong>14</strong> 个块 / <strong>6</strong> 篇文档');
+    expect(html).toContain('保留文字并剥离#');
+    expect(html).toContain('正在清理 (2 / 3)');
+    expect(html).toContain('#碎片2#');
+  });
+
+  it('TagMergeModal 支持多源批量合并预览与按热度推荐目标标签', async () => {
+    const { renderToString } = await import('vue/server-renderer');
+    const { createSSRApp } = await import('vue');
+
+    const app = createSSRApp(TagMergeModal, {
+      state: {
+        visible: true,
+        sourceLabel: 'ai',
+        sourceLabels: ['ai', 'AI', '人工智能'],
+        targetLabel: '',
+        setAsAlias: true,
+        executing: false,
+      },
+      allTags: [
+        { name: 'ai', label: 'ai', count: 2, depth: 0 },
+        { name: 'AI', label: 'AI', count: 18, depth: 0 },
+        { name: '人工智能', label: '人工智能', count: 6, depth: 0 },
+      ],
+    });
+
+    const html = await renderToString(app);
+    expect(html).toContain('将以下 <b>3</b> 个源标签合并到同一目标标签');
+    expect(html).toContain('tm-merge-source-pills');
+    expect(html).toContain('value="AI"');
+    expect(html).toContain('沉淀为目标标签的别名');
+  });
+
+  it('TagHygieneView 渲染分类全选与 0 引用孤儿快选按钮且保持无轮廓按钮规范', async () => {
+    const { renderToString } = await import('vue/server-renderer');
+    const { createSSRApp } = await import('vue');
+
+    const app = createSSRApp(TagHygieneView, {
+      healthResult: {
+        issues: [
+          {
+            type: 'low_frequency',
+            subType: 'zero_ref',
+            primaryLabel: 'orphan-tag',
+            severity: 'info',
+            message: '0 引用孤儿标签',
+            suggestedAction: 'clean',
+          },
+          {
+            type: 'low_frequency',
+            subType: 'single_ref',
+            primaryLabel: 'single-tag',
+            severity: 'info',
+            message: '仅被引用 1 次',
+            suggestedAction: 'clean',
+          },
+        ],
+        summary: {
+          totalTags: 2,
+          similarConflicts: 0,
+          invalidNorms: 0,
+          lowFrequency: 2,
+          healthyRate: 0,
+        },
+      },
+    });
+    app.directive('tooltip', {});
+
+    const html = await renderToString(app);
+    expect(html).toContain('选中 0 引用孤儿 (1)');
+    expect(html).toContain('全选可清理 (2)');
+    expect(html).toContain('tm-issue-checkbox');
+    expect(html).not.toContain('b3-button--outline');
+  });
+
+  it('TagTreeView 节点渲染行首管理复选框以支持悬停多选进入', async () => {
+    const { renderToString } = await import('vue/server-renderer');
+    const { createSSRApp } = await import('vue');
+
+    const app = createSSRApp(TagTreeView, {
+      allTags: [{ name: 'vue', label: 'vue', count: 3, depth: 0 }],
+      loading: false,
+      getTagStyle: () => ({}),
+      getTagIcon: () => '',
+    });
+    app.directive('tooltip', {});
+
+    const html = await renderToString(app);
+    expect(html).toContain('tm-node-checkbox-wrap');
+    expect(html).toContain('tm-node-checkbox');
   });
 });
 

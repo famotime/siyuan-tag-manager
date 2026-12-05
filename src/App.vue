@@ -90,6 +90,11 @@
           @remove-tag="handleTreeRemoveTag"
           @batch-reparent="applyReparentMoves"
           @rename-tag="onTreeRenameTag"
+          @batch-filter-tags="handleBatchFilterTags"
+          @batch-remove-tags="openBatchDeleteDialog"
+          @batch-merge-tags="openBatchMergeDialog"
+          @batch-add-to-group="handleBatchAddToGroup"
+          @batch-create-group="handleSaveAsGroup"
         />
 
         <!-- TAB 2: 多维交叉筛选与即时卡片流 -->
@@ -137,6 +142,7 @@
           @open-rename="openRenameDialog"
           @auto-normalize="handleAutoNormalizeTag"
           @refresh-tags="refreshAllData"
+          @batch-remove-tags="openBatchDeleteDialog"
         />
       </KeepAlive>
     </main>
@@ -190,6 +196,7 @@
     <!-- 合并重构对话弹窗 -->
     <TagMergeModal
       :state="mergeModal"
+      :all-tags="allTags"
       @close="mergeModal.visible = false"
       @confirm="confirmMerge"
     />
@@ -228,6 +235,15 @@
       :danger="confirmDialog.danger"
       @close="closeConfirmDialog"
       @confirm="handleConfirmDialog"
+    />
+
+    <!-- 批量/单条删除确认与影响范围统计弹窗 -->
+    <TagBatchDeleteModal
+      :state="batchDeleteModal"
+      :delete-mode="tagDeleteConfig.mode"
+      :delete-mode-description="TagDeletionService.getDeleteModeDescription(tagDeleteConfig)"
+      @close="closeBatchDeleteModal"
+      @confirm="confirmBatchDelete"
     />
   </div>
 </template>
@@ -280,6 +296,7 @@ import TagRenameModal from './components/dialogs/TagRenameModal.vue';
 import TagReparentModal from './components/dialogs/TagReparentModal.vue';
 import TagSettingsModal from './components/dialogs/TagSettingsModal.vue';
 import TagConfirmModal from './components/dialogs/TagConfirmModal.vue';
+import TagBatchDeleteModal from './components/dialogs/TagBatchDeleteModal.vue';
 import { TagDeletionService } from './services/TagDeletionService';
 
 // 1. 数据状态与 Composables 初始化
@@ -302,7 +319,8 @@ const {
   getTagStyle,
   saveTagMetadata,
   saveTagGroups,
-  handleRemoveTag,
+  addTagsToGroup,
+  handleBatchRemoveTags,
   handleConvertToDoc,
   handleBatchReparent,
   handleRenameTag,
@@ -321,6 +339,7 @@ const {
   renameModal,
   groupModal,
   reparentModal,
+  batchDeleteModal,
   confirmDialog,
   openRowMenu,
   closeRowMenu,
@@ -441,19 +460,103 @@ function onQuickFilter(label: string) {
   handleTagClick(label, { ctrlKey: true } as MouseEvent);
 }
 
+function handleBatchFilterTags(labels: string[]) {
+  const unique = TagDeletionService.normalizeUniqueLabels(labels);
+  if (unique.length === 0) return;
+  currentTab.value = 'filter';
+  selectedSmartViewId.value = '';
+  activeFilter.value = TagFilterEngine.resetFilterWithTags(unique);
+  runQuery();
+}
+
+let batchDeleteImpactSeq = 0;
+
 function handleTreeRemoveTag(label: string) {
-  const modeDesc = TagDeletionService.getDeleteModeDescription(tagDeleteConfig.value);
-  openConfirmDialog({
-    title: '删除标签',
-    message: `确定要彻底删除标签 "${label}" 吗？当前将按设置【${modeDesc}】处理正文中的标签标记。`,
-    confirmText: '确认删除',
-    danger: true,
-    onConfirm: () => {
-      handleRemoveTag(label).then((success) => {
-        if (success) refreshAllData();
-      });
-    },
+  openBatchDeleteDialog([label]);
+}
+
+async function openBatchDeleteDialog(labels: string[]) {
+  const uniqueLabels = TagDeletionService.normalizeUniqueLabels(labels);
+  if (uniqueLabels.length === 0) return;
+
+  const seq = ++batchDeleteImpactSeq;
+  Object.assign(batchDeleteModal.value, {
+    visible: true,
+    labels: uniqueLabels,
+    impact: { blockCount: 0, docCount: 0, tagCount: uniqueLabels.length, estimated: false },
+    loadingImpact: true,
+    executing: false,
+    progressCurrent: 0,
+    progressTotal: uniqueLabels.length,
+    currentLabel: '',
   });
+
+  const impact = await TagDeletionService.queryDeleteImpact(uniqueLabels, allTags.value);
+  if (seq === batchDeleteImpactSeq && batchDeleteModal.value.visible) {
+    batchDeleteModal.value.impact = impact;
+    batchDeleteModal.value.loadingImpact = false;
+  }
+}
+
+function closeBatchDeleteModal() {
+  if (batchDeleteModal.value.executing) return;
+  batchDeleteModal.value.visible = false;
+}
+
+async function confirmBatchDelete() {
+  const labels = [...batchDeleteModal.value.labels];
+  if (labels.length === 0) return;
+
+  batchDeleteModal.value.executing = true;
+  batchDeleteModal.value.progressCurrent = 0;
+  batchDeleteModal.value.progressTotal = labels.length;
+  batchDeleteModal.value.currentLabel = labels[0] || '';
+
+  try {
+    const res = await handleBatchRemoveTags(labels, (current, total, currentLabel) => {
+      batchDeleteModal.value.progressCurrent = current;
+      batchDeleteModal.value.progressTotal = total;
+      batchDeleteModal.value.currentLabel = currentLabel;
+    });
+
+    if (res.deletedTags.length > 0) {
+      const delSet = new Set(res.deletedTags);
+      activeFilter.value = {
+        includeTags: activeFilter.value.includeTags.filter(t => !delSet.has(t)),
+        optionalTags: (activeFilter.value.optionalTags || []).filter(t => !delSet.has(t)),
+        excludeTags: activeFilter.value.excludeTags.filter(t => !delSet.has(t)),
+      };
+      if (
+        activeFilter.value.includeTags.length === 0
+        && (activeFilter.value.optionalTags?.length || 0) === 0
+        && activeFilter.value.excludeTags.length === 0
+      ) {
+        matchedBlocks.value = [];
+      }
+    }
+
+    batchDeleteModal.value.visible = false;
+    if (res.deletedTags.length > 0) {
+      await refreshAllData();
+    }
+  } finally {
+    batchDeleteModal.value.executing = false;
+  }
+}
+
+async function handleBatchAddToGroup(groupId: string, labels: string[]) {
+  const targetGroup = tagGroups.value.find(g => g.id === groupId);
+  const res = await addTagsToGroup(groupId, labels, savedViews.value);
+  if (!res.success) {
+    showMessage(res.error || '加入标签组失败', 3500, 'error');
+    return;
+  }
+  const groupName = targetGroup?.name || '目标标签组';
+  if (res.addedCount > 0) {
+    showMessage(`已向标签组「${groupName}」新增 ${res.addedCount} 个标签`, 3000, 'info');
+  } else {
+    showMessage(`所选标签已全部存在于标签组「${groupName}」中`, 2500, 'info');
+  }
 }
 
 function handleRowAction(action: 'style' | 'doc' | 'graph' | 'merge' | 'remove' | 'reparent' | 'promote-root', label: string) {
@@ -659,6 +762,20 @@ function openMergeDialog(sourceLabel: string) {
   mergeModal.value = {
     visible: true,
     sourceLabel,
+    sourceLabels: [sourceLabel],
+    targetLabel: '',
+    setAsAlias: true,
+    executing: false,
+  };
+}
+
+function openBatchMergeDialog(sourceLabels: string[]) {
+  const unique = TagDeletionService.normalizeUniqueLabels(sourceLabels);
+  if (unique.length === 0) return;
+  mergeModal.value = {
+    visible: true,
+    sourceLabel: unique[0],
+    sourceLabels: unique,
     targetLabel: '',
     setAsAlias: true,
     executing: false,
@@ -666,9 +783,11 @@ function openMergeDialog(sourceLabel: string) {
 }
 
 async function confirmMerge(payload: { targetLabel: string; setAsAlias: boolean }) {
-  const { sourceLabel } = mergeModal.value;
+  const rawSources = (mergeModal.value.sourceLabels && mergeModal.value.sourceLabels.length > 0)
+    ? mergeModal.value.sourceLabels
+    : [mergeModal.value.sourceLabel];
   const { targetLabel, setAsAlias } = payload;
-  const { plan, error } = TagGovernanceService.generateMergePlan(targetLabel, [sourceLabel], allTags.value, setAsAlias);
+  const { plan, error } = TagGovernanceService.generateMergePlan(targetLabel, rawSources, allTags.value, setAsAlias);
 
   if (error || !plan) {
     showMessage(error || '合并计划创建失败', 4000, 'error');
@@ -679,11 +798,32 @@ async function confirmMerge(payload: { targetLabel: string; setAsAlias: boolean 
   try {
     const res = await TagApiClient.executeMergePlan(plan);
     if (res.success) {
-      // 合并成功：按统一身份迁移协议把源标签的元数据/标签组/智能视图引用迁到目标
-      migrateTagReferences(sourceLabel, targetLabel);
-      migrateActiveFilter(sourceLabel, targetLabel);
+      // 合并成功：按统一身份迁移协议把所有源标签的元数据/标签组/智能视图引用迁到目标
+      for (const src of plan.sourceLabels) {
+        migrateTagReferences(src, plan.targetLabel);
+        migrateActiveFilter(src, plan.targetLabel);
+      }
+
+      // 若勾选沉淀为别名，则把各源标签名合并记入目标标签 aliases
+      if (plan.setAsAliasAfterMerge) {
+        const existingTargetMeta = metadataMap.value.get(plan.targetLabel);
+        const mergedAliases = Array.from(new Set([
+          ...(existingTargetMeta?.aliases || []),
+          ...plan.sourceLabels.filter(s => s !== plan.targetLabel),
+        ]));
+        metadataMap.value.set(plan.targetLabel, {
+          ...(existingTargetMeta || { label: plan.targetLabel, updatedAt: Date.now() }),
+          label: plan.targetLabel,
+          aliases: mergedAliases,
+          updatedAt: Date.now(),
+        });
+      }
+
       await persistConfig(savedViews.value);
-      showMessage(`成功合并标签 "${sourceLabel}" 到 "${targetLabel}"`, 3000, 'info');
+      const msg = plan.sourceLabels.length > 1
+        ? `成功将 ${plan.sourceLabels.length} 个标签合并到 "${plan.targetLabel}"`
+        : `成功合并标签 "${plan.sourceLabels[0]}" 到 "${plan.targetLabel}"`;
+      showMessage(msg, 3000, 'info');
       mergeModal.value.visible = false;
       await refreshAllData();
     } else {

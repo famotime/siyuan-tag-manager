@@ -173,4 +173,119 @@ describe('TagDeletionService 标签删除与格式化清洗测试', () => {
       expect(res.errors[0]).toContain('b_fail');
     });
   });
+
+  describe('queryDeleteImpact 删除前影响范围去重统计', () => {
+    it('单标签优先读取内存中的 blockCount 与 docCount，避免多余 SQL 查询', async () => {
+      const mockSqlQuery = vi.fn();
+      const mockClient = { sqlQuery: mockSqlQuery } as any;
+      const allTags = [
+        { name: 'vue', label: 'vue', count: 12, blockCount: 12, docCount: 5, depth: 0 },
+      ];
+
+      const impact = await TagDeletionService.queryDeleteImpact(['vue'], allTags, mockClient);
+      expect(impact).toEqual({ blockCount: 12, docCount: 5, tagCount: 1, estimated: false });
+      expect(mockSqlQuery).not.toHaveBeenCalled();
+    });
+
+    it('多标签批量删除通过 SQL DISTINCT 精确去重统计受影响块数与文档数', async () => {
+      const mockSqlQuery = vi.fn().mockResolvedValue([
+        { block_count: 7, doc_count: 3 },
+      ]);
+      const mockClient = { sqlQuery: mockSqlQuery } as any;
+      const allTags = [
+        { name: 'a', label: 'a', count: 5, blockCount: 5, docCount: 3, depth: 0 },
+        { name: 'b', label: 'b', count: 4, blockCount: 4, docCount: 2, depth: 0 },
+      ];
+
+      const impact = await TagDeletionService.queryDeleteImpact(['a', 'b', 'a'], allTags, mockClient);
+      expect(mockSqlQuery).toHaveBeenCalledTimes(1);
+      expect(mockSqlQuery.mock.calls[0][0]).toContain('count(DISTINCT b.id)');
+      expect(mockSqlQuery.mock.calls[0][0]).toContain('count(DISTINCT b.root_id)');
+      expect(impact).toEqual({ blockCount: 7, docCount: 3, tagCount: 2, estimated: false });
+    });
+
+    it('SQL 异常时平滑降级为内存估算值并标记 estimated=true', async () => {
+      const mockSqlQuery = vi.fn().mockRejectedValue(new Error('SQL 不可用'));
+      const mockClient = { sqlQuery: mockSqlQuery } as any;
+      const allTags = [
+        { name: 'a', label: 'a', count: 3, blockCount: 3, docCount: 2, depth: 0 },
+        { name: 'b', label: 'b', count: 2, blockCount: 2, docCount: 1, depth: 0 },
+      ];
+
+      const impact = await TagDeletionService.queryDeleteImpact(['a', 'b'], allTags, mockClient);
+      expect(impact.blockCount).toBe(5);
+      expect(impact.docCount).toBe(3);
+      expect(impact.tagCount).toBe(2);
+      expect(impact.estimated).toBe(true);
+    });
+  });
+
+  describe('executeBatchDeleteTags 批量删除协同与合并写回', () => {
+    it('strip_hash 模式下同一正文块/文档包含多个待删标签时仅合并写回一次', async () => {
+      const mockSqlQuery = vi.fn().mockImplementation((sql: string) => {
+        if (sql.includes('s.type LIKE \'%tag%\'')) {
+          return Promise.resolve([
+            { id: 'b_shared', type: 'p', markdown: '包含 #foo# 与 #bar# 两个标签' },
+          ]);
+        }
+        if (sql.includes('type = \'d\'')) {
+          return Promise.resolve([
+            { id: 'doc_1', ial: 'tags="foo,keep,bar"' },
+          ]);
+        }
+        return Promise.resolve([]);
+      });
+      const mockUpdateBlock = vi.fn().mockResolvedValue(undefined);
+      const mockSetBlockAttrs = vi.fn().mockResolvedValue(undefined);
+      const mockClient = {
+        sqlQuery: mockSqlQuery,
+        updateBlock: mockUpdateBlock,
+        setBlockAttrs: mockSetBlockAttrs,
+      } as any;
+
+      const progressCalls: Array<[number, number, string]> = [];
+      const res = await TagDeletionService.executeBatchDeleteTags(
+        ['foo', 'bar'],
+        { mode: 'strip_hash', replaceWith: '' },
+        (cur, total, lbl) => progressCalls.push([cur, total, lbl]),
+        mockClient,
+      );
+
+      expect(res.success).toBe(true);
+      expect(res.affectedBlocks).toBe(2);
+      expect(res.deletedTags).toEqual(['foo', 'bar']);
+      expect(mockUpdateBlock).toHaveBeenCalledTimes(1);
+      expect(mockUpdateBlock).toHaveBeenCalledWith('b_shared', '包含 foo 与 bar 两个标签');
+      expect(mockSetBlockAttrs).toHaveBeenCalledTimes(1);
+      expect(mockSetBlockAttrs).toHaveBeenCalledWith('doc_1', { tags: 'keep' });
+      expect(progressCalls.length).toBeGreaterThan(0);
+    });
+
+    it('remove_all 模式下逐个调用 removeTag 并汇报进度与汇总部分错误', async () => {
+      const mockRemoveTag = vi.fn().mockImplementation((label: string) => {
+        if (label === 'bad') return Promise.reject(new Error('内核拒绝'));
+        return Promise.resolve();
+      });
+      const mockClient = { removeTag: mockRemoveTag } as any;
+      const progressCalls: Array<[number, number, string]> = [];
+
+      const res = await TagDeletionService.executeBatchDeleteTags(
+        ['good1', 'bad', 'good2'],
+        { mode: 'remove_all', replaceWith: '' },
+        (cur, total, lbl) => progressCalls.push([cur, total, lbl]),
+        mockClient,
+      );
+
+      expect(mockRemoveTag).toHaveBeenCalledTimes(3);
+      expect(progressCalls).toEqual([
+        [1, 3, 'good1'],
+        [2, 3, 'bad'],
+        [3, 3, 'good2'],
+      ]);
+      expect(res.success).toBe(false);
+      expect(res.deletedTags).toEqual(['good1', 'good2']);
+      expect(res.errors.length).toBe(1);
+      expect(res.errors[0]).toContain('bad');
+    });
+  });
 });

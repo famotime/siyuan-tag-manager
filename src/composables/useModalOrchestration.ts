@@ -7,6 +7,7 @@ import type {
   IMergeModalState,
   IRenameModalState,
   ITagGroupModalState,
+  IBatchDeleteModalState,
 } from '../types/ui';
 
 /**
@@ -71,9 +72,21 @@ export function useModalOrchestration(options: {
   const mergeModal = ref<IMergeModalState>({
     visible: false,
     sourceLabel: '',
+    sourceLabels: [],
     targetLabel: '',
     setAsAlias: true,
     executing: false,
+  });
+
+  const batchDeleteModal = ref<IBatchDeleteModalState>({
+    visible: false,
+    labels: [],
+    impact: { blockCount: 0, docCount: 0, tagCount: 0, estimated: false },
+    loadingImpact: false,
+    executing: false,
+    progressCurrent: 0,
+    progressTotal: 0,
+    currentLabel: '',
   });
 
   const renameModal = ref<IRenameModalState>({
@@ -156,6 +169,7 @@ export function useModalOrchestration(options: {
   function getEscapeClosers(): IEscapeCloserEntry[] {
     return [
       { isVisible: () => confirmDialog.value.visible, close: closeConfirmDialog },
+      { isVisible: () => batchDeleteModal.value.visible, canClose: () => !batchDeleteModal.value.executing, close: () => { batchDeleteModal.value.visible = false; } },
       ...dynamicClosers,
       { isVisible: () => rowMenu.value.visible, close: () => { rowMenu.value.visible = false; } },
       { isVisible: () => styleModal.value.visible, close: () => { styleModal.value.visible = false; } },
@@ -222,6 +236,7 @@ export function useModalOrchestration(options: {
     renameModal,
     groupModal,
     reparentModal,
+    batchDeleteModal,
     confirmDialog,
     openRowMenu,
     closeRowMenu,
