@@ -2,6 +2,9 @@ import { TagApiClient } from './TagApiClient';
 import { stripTagHash, parseIalTags, escapeSql } from '../utils/tagText';
 import type {
   ITagBatchDeleteResult,
+  ITagDeleteAffectedBlock,
+  ITagDeleteAffectedBlocksResult,
+  ITagDeleteAffectedDocGroup,
   ITagDeleteConfig,
   ITagDeleteImpact,
   ITagDeleteResult,
@@ -276,6 +279,171 @@ export class TagDeletionService {
         estimated: true,
       };
     }
+  }
+
+  /**
+   * 查询待删除标签集合命中的块明细并按所属文档归类
+   * - 默认最多加载 2000 条非重复块，传 limit=0 可拉取全量（用于复制全部引用）
+   */
+  public static async queryAffectedBlocks(
+    labels: string[],
+    client: typeof TagApiClient = TagApiClient,
+    options: { limit?: number } = {},
+  ): Promise<ITagDeleteAffectedBlocksResult> {
+    const cleanLabels = TagDeletionService.normalizeUniqueLabels(labels);
+    if (cleanLabels.length === 0) {
+      return { groups: [], totalBlocks: 0, truncated: false };
+    }
+
+    const rawLimit = options.limit === undefined ? 2000 : options.limit;
+    const limit = rawLimit > 0 ? Math.floor(rawLimit) : 0;
+    const inClause = cleanLabels.map(l => `'${escapeSql(l)}'`).join(', ');
+    const limitClause = limit > 0 ? ` LIMIT ${limit + 1}` : '';
+
+    const sql = `SELECT b.id, b.root_id AS rootId, b.type, b.content, b.markdown, b.ial, d.content AS docTitle, `
+      + `GROUP_CONCAT(DISTINCT s.content) AS matchedTagsRaw `
+      + `FROM spans s `
+      + `INNER JOIN blocks b ON s.block_id = b.id `
+      + `LEFT JOIN blocks d ON b.root_id = d.id `
+      + `WHERE s.type LIKE '%tag%' AND s.content IN (${inClause}) `
+      + `GROUP BY b.id `
+      + `ORDER BY d.content COLLATE NOCASE ASC, b.root_id ASC, b.sort ASC, b.updated DESC${limitClause};`;
+
+    try {
+      const rows = await client.sqlQuery<{
+        id: string;
+        rootId?: string;
+        type?: string;
+        content?: string;
+        markdown?: string;
+        ial?: string;
+        docTitle?: string;
+        matchedTagsRaw?: string;
+      }>(sql);
+
+      const safeRows = Array.isArray(rows) ? rows : [];
+      const truncated = limit > 0 && safeRows.length > limit;
+      const effectiveRows = truncated ? safeRows.slice(0, limit) : safeRows;
+
+      const labelOrder = new Map<string, number>();
+      cleanLabels.forEach((lbl, idx) => labelOrder.set(lbl, idx));
+
+      const groups: ITagDeleteAffectedDocGroup[] = [];
+      const groupMap = new Map<string, ITagDeleteAffectedDocGroup>();
+
+      for (const row of effectiveRows) {
+        if (!row?.id) continue;
+        const rootId = row.rootId || row.id;
+        const isDocAttr = row.type === 'd';
+        const docTitle = (row.docTitle || (isDocAttr ? row.content : '') || '').trim() || '未命名文档';
+
+        const rawMatched = String(row.matchedTagsRaw || '')
+          .split(',')
+          .map(s => s.trim())
+          .filter(Boolean);
+        const matchedSet = new Set<string>(rawMatched);
+        const matchedTags = cleanLabels.filter(lbl => matchedSet.has(lbl));
+        for (const t of rawMatched) {
+          if (!labelOrder.has(t) && !matchedTags.includes(t)) {
+            matchedTags.push(t);
+          }
+        }
+
+        const block: ITagDeleteAffectedBlock = {
+          id: row.id,
+          rootId,
+          docTitle,
+          type: row.type || 'p',
+          content: row.content || '',
+          markdown: row.markdown || '',
+          isDocAttr,
+          matchedTags,
+        };
+
+        let group = groupMap.get(rootId);
+        if (!group) {
+          group = {
+            rootId,
+            docTitle,
+            blocks: [],
+          };
+          groupMap.set(rootId, group);
+          groups.push(group);
+        }
+        group.blocks.push(block);
+      }
+
+      return {
+        groups,
+        totalBlocks: effectiveRows.length,
+        truncated,
+      };
+    } catch {
+      return { groups: [], totalBlocks: 0, truncated: false };
+    }
+  }
+
+  /**
+   * 提取受影响块的单行缩略文本
+   * 传入 focusLabels 时，若命中的 #标签# 位于长文本靠后位置，则自动截取标签前后上下文
+   */
+  public static getBlockThumbnailText(
+    block: Pick<ITagDeleteAffectedBlock, 'content' | 'markdown' | 'isDocAttr' | 'matchedTags' | 'docTitle'>,
+    focusLabels?: string[],
+  ): string {
+    if (block.isDocAttr) {
+      const tagsText = (block.matchedTags || []).map(t => `#${t}#`).join(' ');
+      return tagsText ? `文档属性: ${tagsText}` : `${block.docTitle || '未命名文档'}（文档属性）`;
+    }
+    const raw = (block.content || block.markdown || '').replace(/\s+/g, ' ').trim();
+    if (!raw) {
+      return '（空块 / 媒体块）';
+    }
+
+    const candidates = focusLabels && focusLabels.length > 0 ? focusLabels : (block.matchedTags || []);
+    if (raw.length > 90 && candidates.length > 0) {
+      let earliestIdx = -1;
+      for (const lbl of candidates) {
+        const clean = stripTagHash(lbl);
+        if (!clean) continue;
+        const idx = raw.indexOf(`#${clean}#`);
+        if (idx !== -1 && (earliestIdx === -1 || idx < earliestIdx)) {
+          earliestIdx = idx;
+        }
+      }
+      if (earliestIdx > 60) {
+        const start = Math.max(0, earliestIdx - 24);
+        return `${start > 0 ? '...' : ''}${raw.slice(start)}`;
+      }
+    }
+
+    return raw;
+  }
+
+  /**
+   * 将按文档归类的受影响块格式化为思源双链引用列表 Markdown
+   * 格式：## 文档名 \n\n - ((块ID "缩略文本"))
+   */
+  public static formatBatchDeleteRefsMarkdown(groups: ITagDeleteAffectedDocGroup[]): string {
+    if (!groups || groups.length === 0) {
+      return '';
+    }
+
+    const sections: string[] = [];
+    for (const group of groups) {
+      if (!group.blocks || group.blocks.length === 0) continue;
+      const heading = `## ${(group.docTitle || '未命名文档').replace(/\s+/g, ' ').trim()}`;
+      const lines = group.blocks.map((block) => {
+        const rawText = TagDeletionService.getBlockThumbnailText(block);
+        // 思源双链锚文本不允许换行与未转义英文双引号
+        const sanitized = rawText.replace(/"/g, "'").replace(/\s+/g, ' ').trim();
+        const anchor = sanitized.length > 60 ? `${sanitized.slice(0, 57)}...` : sanitized;
+        return `- ((${block.id} "${anchor || block.id}"))`;
+      });
+      sections.push(`${heading}\n\n${lines.join('\n')}`);
+    }
+
+    return sections.join('\n\n');
   }
 
   /**

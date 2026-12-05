@@ -217,15 +217,6 @@
       @confirm="handleReparentTag"
     />
 
-    <!-- 偏好设置弹窗 (包含标签删除与相关推荐偏好) -->
-    <TagSettingsModal
-      :visible="settingsModalVisible"
-      :config="tagDeleteConfig"
-      :companion-config="companionConfig"
-      @close="settingsModalVisible = false"
-      @save="onSavePluginSettings"
-    />
-
     <!-- 通用自绘确认对话框（替代 Electron 下存在指针丢失问题的原生 confirm） -->
     <TagConfirmModal
       :visible="confirmDialog.visible"
@@ -242,8 +233,23 @@
       :state="batchDeleteModal"
       :delete-mode="tagDeleteConfig.mode"
       :delete-mode-description="TagDeletionService.getDeleteModeDescription(tagDeleteConfig)"
+      :copying-refs="copyingBatchDeleteRefs"
       @close="closeBatchDeleteModal"
       @confirm="confirmBatchDelete"
+      @toggle-details="toggleBatchDeleteDetails"
+      @copy-refs="copyBatchDeleteRefs"
+      @jump-block="jumpFromBatchDelete"
+      @restore="restoreBatchDeleteModal"
+      @open-settings="openPluginSettings"
+    />
+
+    <!-- 偏好设置弹窗 (置后渲染以支持从删除确认弹窗直接叠层打开，包含标签删除与相关推荐偏好) -->
+    <TagSettingsModal
+      :visible="settingsModalVisible"
+      :config="tagDeleteConfig"
+      :companion-config="companionConfig"
+      @close="settingsModalVisible = false"
+      @save="onSavePluginSettings"
     />
   </div>
 </template>
@@ -298,6 +304,7 @@ import TagSettingsModal from './components/dialogs/TagSettingsModal.vue';
 import TagConfirmModal from './components/dialogs/TagConfirmModal.vue';
 import TagBatchDeleteModal from './components/dialogs/TagBatchDeleteModal.vue';
 import { TagDeletionService } from './services/TagDeletionService';
+import { copyTextToClipboard } from './utils/clipboard';
 
 // 1. 数据状态与 Composables 初始化
 const {
@@ -470,6 +477,8 @@ function handleBatchFilterTags(labels: string[]) {
 }
 
 let batchDeleteImpactSeq = 0;
+let batchDeleteDetailsSeq = 0;
+const copyingBatchDeleteRefs = ref(false);
 
 function handleTreeRemoveTag(label: string) {
   openBatchDeleteDialog([label]);
@@ -480,6 +489,7 @@ async function openBatchDeleteDialog(labels: string[]) {
   if (uniqueLabels.length === 0) return;
 
   const seq = ++batchDeleteImpactSeq;
+  batchDeleteDetailsSeq++;
   Object.assign(batchDeleteModal.value, {
     visible: true,
     labels: uniqueLabels,
@@ -489,6 +499,12 @@ async function openBatchDeleteDialog(labels: string[]) {
     progressCurrent: 0,
     progressTotal: uniqueLabels.length,
     currentLabel: '',
+    minimized: false,
+    detailsExpanded: false,
+    loadingDetails: false,
+    detailsLoaded: false,
+    affectedGroups: [],
+    detailsTruncated: false,
   });
 
   const impact = await TagDeletionService.queryDeleteImpact(uniqueLabels, allTags.value);
@@ -498,9 +514,79 @@ async function openBatchDeleteDialog(labels: string[]) {
   }
 }
 
+async function toggleBatchDeleteDetails() {
+  if (batchDeleteModal.value.loadingImpact) return;
+  const canExpand = batchDeleteModal.value.impact.blockCount > 0 || batchDeleteModal.value.impact.docCount > 0;
+  if (!canExpand) return;
+
+  const nextExpanded = !batchDeleteModal.value.detailsExpanded;
+  batchDeleteModal.value.detailsExpanded = nextExpanded;
+  if (!nextExpanded || batchDeleteModal.value.detailsLoaded || batchDeleteModal.value.loadingDetails) {
+    return;
+  }
+
+  const seq = ++batchDeleteDetailsSeq;
+  const labels = [...batchDeleteModal.value.labels];
+  batchDeleteModal.value.loadingDetails = true;
+  try {
+    const res = await TagDeletionService.queryAffectedBlocks(labels, TagApiClient, { limit: 2000 });
+    if (seq === batchDeleteDetailsSeq && batchDeleteModal.value.visible) {
+      batchDeleteModal.value.affectedGroups = res.groups;
+      batchDeleteModal.value.detailsTruncated = res.truncated;
+      batchDeleteModal.value.detailsLoaded = true;
+    }
+  } finally {
+    if (seq === batchDeleteDetailsSeq) {
+      batchDeleteModal.value.loadingDetails = false;
+    }
+  }
+}
+
+async function copyBatchDeleteRefs() {
+  if (copyingBatchDeleteRefs.value || batchDeleteModal.value.loadingDetails) return;
+  copyingBatchDeleteRefs.value = true;
+  try {
+    let groups = batchDeleteModal.value.affectedGroups || [];
+    if (!batchDeleteModal.value.detailsLoaded || batchDeleteModal.value.detailsTruncated) {
+      const fullRes = await TagDeletionService.queryAffectedBlocks(
+        batchDeleteModal.value.labels,
+        TagApiClient,
+        { limit: 0 },
+      );
+      groups = fullRes.groups;
+    }
+
+    const markdown = TagDeletionService.formatBatchDeleteRefsMarkdown(groups);
+    if (!markdown) {
+      showMessage('暂无可复制的引用内容', 2500, 'info');
+      return;
+    }
+
+    const copied = await copyTextToClipboard(markdown);
+    if (copied) {
+      const blockTotal = groups.reduce((sum, g) => sum + g.blocks.length, 0);
+      showMessage(`已复制 ${blockTotal} 条引用（${groups.length} 篇文档）到剪贴板`, 3000, 'info');
+    } else {
+      showMessage('复制到剪贴板失败，请检查剪贴板权限', 3500, 'error');
+    }
+  } finally {
+    copyingBatchDeleteRefs.value = false;
+  }
+}
+
+function jumpFromBatchDelete(rootId: string, blockId: string) {
+  batchDeleteModal.value.minimized = true;
+  jumpToBlock(rootId, blockId);
+}
+
+function restoreBatchDeleteModal() {
+  batchDeleteModal.value.minimized = false;
+}
+
 function closeBatchDeleteModal() {
   if (batchDeleteModal.value.executing) return;
   batchDeleteModal.value.visible = false;
+  batchDeleteModal.value.minimized = false;
 }
 
 async function confirmBatchDelete() {
@@ -536,6 +622,7 @@ async function confirmBatchDelete() {
     }
 
     batchDeleteModal.value.visible = false;
+    batchDeleteModal.value.minimized = false;
     if (res.deletedTags.length > 0) {
       await refreshAllData();
     }

@@ -210,4 +210,33 @@ describe('useModalOrchestration 弹窗编排', () => {
     m.handleGlobalKeydown(makeKey('Escape'));
     expect(m.batchDeleteModal.value.visible).toBe(false);
   });
+
+  it('最小化为角落悬浮条的 batchDeleteModal 不被 Esc 误关，也不触发面板回退', () => {
+    const onEscapeFallback = vi.fn();
+    const m = useModalOrchestration({ onEscapeFallback });
+
+    m.batchDeleteModal.value.visible = true;
+    m.batchDeleteModal.value.minimized = true;
+    m.handleGlobalKeydown(makeKey('Escape'));
+
+    expect(m.batchDeleteModal.value.visible).toBe(true);
+    expect(m.batchDeleteModal.value.minimized).toBe(true);
+    expect(onEscapeFallback).not.toHaveBeenCalled();
+  });
+
+  it('从 batchDeleteModal 打开设置弹窗后，Esc 先关闭设置弹窗再关闭批量删除弹窗', () => {
+    const onEscapeFallback = vi.fn();
+    const m = useModalOrchestration({ onEscapeFallback });
+
+    m.batchDeleteModal.value.visible = true;
+    m.settingsModalVisible.value = true;
+
+    m.handleGlobalKeydown(makeKey('Escape'));
+    expect(m.settingsModalVisible.value).toBe(false);
+    expect(m.batchDeleteModal.value.visible).toBe(true);
+
+    m.handleGlobalKeydown(makeKey('Escape'));
+    expect(m.batchDeleteModal.value.visible).toBe(false);
+    expect(onEscapeFallback).not.toHaveBeenCalled();
+  });
 });

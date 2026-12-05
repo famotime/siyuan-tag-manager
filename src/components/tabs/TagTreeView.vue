@@ -321,6 +321,7 @@
               }"
               :style="{ paddingLeft: `${node.depth * 14 + 6}px` }"
               :draggable="editingLabel !== node.label"
+              @click="handleTreeRowClick(node.label, $event)"
               @dragstart="handleDragStart(node, $event)"
               @dragend="handleDragEnd"
               @dragover.prevent="handleDragOverNode(node, $event)"
@@ -373,7 +374,7 @@
               <span
                 class="tm-node-expander"
                 :class="{ 'is-leaf': !hasSubTags(node.label) }"
-                @click.stop="toggleNodeCollapse(node.label)"
+                @click="hasSubTags(node.label) && ($event.stopPropagation(), toggleNodeCollapse(node.label))"
               >
                 <SyLineIcon
                   v-if="hasSubTags(node.label)"
@@ -386,7 +387,6 @@
               <div
                 v-if="editingLabel !== node.label"
                 class="tm-node-content"
-                @click="handleTreeRowClick(node.label, $event)"
               >
                 <span
                   class="tm-node-name"
@@ -442,7 +442,7 @@
               </span>
 
               <!-- 操作区：即时筛选 + 定制色彩与别名 + 重命名标签 + 删除标签 + 更多菜单 -->
-              <div v-if="editingLabel !== node.label" class="tm-node-actions">
+              <div v-if="editingLabel !== node.label" class="tm-node-actions" @click.stop>
                 <button
                   v-if="isMultiSelectMode && hasSubTags(node.label) && !isVirtualNode(node.label)"
                   class="tm-icon-btn tm-action-btn"
@@ -1200,6 +1200,7 @@ function handleUnifiedMultiSelect(label: string, event?: MouseEvent) {
 }
 
 function handleTreeRowClick(label: string, event: MouseEvent) {
+  if (editingLabel.value === label) return;
   const hasModifier = Boolean(event && (event.ctrlKey || event.metaKey || event.shiftKey));
   if (hasModifier || isMultiSelectMode.value) {
     handleUnifiedMultiSelect(label, event);

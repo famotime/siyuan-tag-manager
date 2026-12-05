@@ -1131,11 +1131,9 @@ describe('UI 模块化拆分与组件集成契约测试', () => {
   });
 
   it('TagBatchDeleteModal 渲染影响统计（N 块 / M 文档）、删除模式与执行进度条', async () => {
-    const { renderToString } = await import('vue/server-renderer');
-    const { createSSRApp } = await import('vue');
     const TagBatchDeleteModal = (await import('../src/components/dialogs/TagBatchDeleteModal.vue')).default;
 
-    const app = createSSRApp(TagBatchDeleteModal, {
+    const html = await renderComponent(TagBatchDeleteModal, {
       state: {
         visible: true,
         labels: ['碎片1', '碎片2', '碎片3'],
@@ -1150,13 +1148,141 @@ describe('UI 模块化拆分与组件集成契约测试', () => {
       deleteModeDescription: '保留文字并剥离#',
     });
 
-    const html = await renderToString(app);
     expect(html).toContain('批量删除 3 个标签');
     expect(html).toContain('#碎片1#');
     expect(html).toContain('将影响 <strong>14</strong> 个块 / <strong>6</strong> 篇文档');
+    expect(html).toContain('is-clickable');
     expect(html).toContain('保留文字并剥离#');
+    expect(html).toContain('tm-batch-delete-settings-btn');
+    expect(html).toContain('前往标签删除偏好设置');
     expect(html).toContain('正在清理 (2 / 3)');
     expect(html).toContain('#碎片2#');
+  });
+
+  it('TagBatchDeleteModal 展开受影响明细时按文档归类展示缩略块与复制全部引用按钮', async () => {
+    const TagBatchDeleteModal = (await import('../src/components/dialogs/TagBatchDeleteModal.vue')).default;
+
+    const html = await renderComponent(TagBatchDeleteModal, {
+      state: {
+        visible: true,
+        labels: ['Python', 'ToStudy'],
+        impact: { blockCount: 3, docCount: 2, tagCount: 2, estimated: false },
+        loadingImpact: false,
+        executing: false,
+        progressCurrent: 0,
+        progressTotal: 2,
+        currentLabel: '',
+        detailsExpanded: true,
+        loadingDetails: false,
+        detailsLoaded: true,
+        affectedGroups: [
+          {
+            rootId: 'doc-1',
+            docTitle: 'Python 学习总纲',
+            blocks: [
+              {
+                id: 'doc-1',
+                rootId: 'doc-1',
+                docTitle: 'Python 学习总纲',
+                type: 'd',
+                content: 'Python 学习总纲',
+                markdown: '',
+                isDocAttr: true,
+                matchedTags: ['Python'],
+              },
+              {
+                id: 'blk-1',
+                rootId: 'doc-1',
+                docTitle: 'Python 学习总纲',
+                type: 'p',
+                content: '重点整理 #ToStudy# 与 #Keep# 内容',
+                markdown: '重点整理 #ToStudy# 与 #Keep# 内容',
+                isDocAttr: false,
+                matchedTags: ['ToStudy'],
+              },
+            ],
+          },
+        ],
+      },
+      deleteMode: 'strip_hash',
+      deleteModeDescription: '保留文字并剥离#',
+    });
+
+    expect(html).toContain('is-expanded');
+    expect(html).toContain('复制全部引用');
+    expect(html).toContain('Python 学习总纲');
+    expect(html).toContain('文档属性');
+    expect(html).toContain('tm-delete-target-tag');
+    expect(html).toContain('#ToStudy#');
+  });
+
+  it('TagBatchDeleteModal 在 minimized=true 时渲染角落非阻塞悬浮条而非全屏遮罩', async () => {
+    const TagBatchDeleteModal = (await import('../src/components/dialogs/TagBatchDeleteModal.vue')).default;
+
+    const html = await renderComponent(TagBatchDeleteModal, {
+      state: {
+        visible: true,
+        labels: ['Python', 'ToStudy'],
+        impact: { blockCount: 3, docCount: 2, tagCount: 2, estimated: false },
+        loadingImpact: false,
+        executing: false,
+        progressCurrent: 0,
+        progressTotal: 2,
+        currentLabel: '',
+        minimized: true,
+      },
+      deleteMode: 'strip_hash',
+      deleteModeDescription: '保留文字并剥离#',
+    });
+
+    expect(html).not.toContain('tm-modal-mask');
+    expect(html).toContain('tm-batch-delete-floating');
+    expect(html).toContain('恢复弹窗');
+    expect(html).toContain('确认清理 (2)');
+  });
+
+  it('TagBatchDeleteModal 在受影响块超过 100 条时分批渲染并展示加载更多与截断提示', async () => {
+    const TagBatchDeleteModal = (await import('../src/components/dialogs/TagBatchDeleteModal.vue')).default;
+    const blocks = Array.from({ length: 120 }, (_, i) => ({
+      id: `blk-${i + 1}`,
+      rootId: 'doc-1',
+      docTitle: '大文档',
+      type: 'p',
+      content: `第 ${i + 1} 条内容 #Python#`,
+      markdown: `第 ${i + 1} 条内容 #Python#`,
+      isDocAttr: false,
+      matchedTags: ['Python'],
+    }));
+
+    const html = await renderComponent(TagBatchDeleteModal, {
+      state: {
+        visible: true,
+        labels: ['Python'],
+        impact: { blockCount: 2500, docCount: 1, tagCount: 1, estimated: false },
+        loadingImpact: false,
+        executing: false,
+        progressCurrent: 0,
+        progressTotal: 1,
+        currentLabel: '',
+        detailsExpanded: true,
+        loadingDetails: false,
+        detailsLoaded: true,
+        detailsTruncated: true,
+        affectedGroups: [
+          {
+            rootId: 'doc-1',
+            docTitle: '大文档',
+            blocks,
+          },
+        ],
+      },
+      deleteMode: 'strip_hash',
+      deleteModeDescription: '保留文字并剥离#',
+    });
+
+    expect(html).toContain('加载更多（已展示 100 / 120 个块）');
+    expect(html).toContain('点击右上角「复制全部引用」仍可导出全量记录');
+    expect(html).not.toContain('第 101 条内容');
   });
 
   it('TagMergeModal 支持多源批量合并预览与按热度推荐目标标签', async () => {

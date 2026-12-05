@@ -288,4 +288,157 @@ describe('TagDeletionService 标签删除与格式化清洗测试', () => {
       expect(res.errors[0]).toContain('bad');
     });
   });
+
+  describe('queryAffectedBlocks 与 formatBatchDeleteRefsMarkdown 受影响明细与引用导出', () => {
+    it('按文档归类受影响块，合并多标签命中并识别文档级属性块', async () => {
+      const mockSqlQuery = vi.fn().mockResolvedValue([
+        {
+          id: 'doc-1',
+          rootId: 'doc-1',
+          type: 'd',
+          content: 'Python 学习总纲',
+          markdown: '',
+          ial: 'tags="Python,ToStudy"',
+          docTitle: 'Python 学习总纲',
+          matchedTagsRaw: 'Python,ToStudy',
+        },
+        {
+          id: 'blk-1',
+          rootId: 'doc-1',
+          type: 'p',
+          content: '需要复习 #Python# 异步语法与 #ToStudy# 计划',
+          markdown: '需要复习 #Python# 异步语法与 #ToStudy# 计划',
+          ial: '',
+          docTitle: 'Python 学习总纲',
+          matchedTagsRaw: 'Python,ToStudy',
+        },
+        {
+          id: 'blk-2',
+          rootId: 'doc-2',
+          type: 'h',
+          content: '第二篇笔记 #ToStudy#',
+          markdown: '## 第二篇笔记 #ToStudy#',
+          ial: '',
+          docTitle: '第二篇笔记',
+          matchedTagsRaw: 'ToStudy',
+        },
+      ]);
+      const mockClient = { sqlQuery: mockSqlQuery } as any;
+
+      const res = await TagDeletionService.queryAffectedBlocks(['Python', 'ToStudy'], mockClient);
+
+      expect(mockSqlQuery).toHaveBeenCalledTimes(1);
+      expect(res.totalBlocks).toBe(3);
+      expect(res.truncated).toBe(false);
+      expect(res.groups).toHaveLength(2);
+
+      expect(res.groups[0].rootId).toBe('doc-1');
+      expect(res.groups[0].docTitle).toBe('Python 学习总纲');
+      expect(res.groups[0].blocks).toHaveLength(2);
+      expect(res.groups[0].blocks[0].isDocAttr).toBe(true);
+      expect(res.groups[0].blocks[0].matchedTags).toEqual(['Python', 'ToStudy']);
+      expect(res.groups[0].blocks[1].isDocAttr).toBe(false);
+
+      expect(res.groups[1].rootId).toBe('doc-2');
+      expect(res.groups[1].blocks[0].matchedTags).toEqual(['ToStudy']);
+    });
+
+    it('超出查询上限时截断并标记 truncated=true', async () => {
+      const mockSqlQuery = vi.fn().mockResolvedValue([
+        { id: 'b1', rootId: 'd1', type: 'p', content: '块1 #a#', markdown: '', ial: '', docTitle: '文档1', matchedTagsRaw: 'a' },
+        { id: 'b2', rootId: 'd1', type: 'p', content: '块2 #a#', markdown: '', ial: '', docTitle: '文档1', matchedTagsRaw: 'a' },
+        { id: 'b3', rootId: 'd2', type: 'p', content: '块3 #a#', markdown: '', ial: '', docTitle: '文档2', matchedTagsRaw: 'a' },
+      ]);
+      const mockClient = { sqlQuery: mockSqlQuery } as any;
+
+      const res = await TagDeletionService.queryAffectedBlocks(['a'], mockClient, { limit: 2 });
+
+      expect(mockSqlQuery.mock.calls[0][0]).toContain('LIMIT 3');
+      expect(res.totalBlocks).toBe(2);
+      expect(res.truncated).toBe(true);
+      expect(res.groups).toHaveLength(1);
+    });
+
+    it('空标签或 SQL 异常时返回空明细且不抛出异常', async () => {
+      const mockSqlQuery = vi.fn().mockRejectedValue(new Error('DB error'));
+      const mockClient = { sqlQuery: mockSqlQuery } as any;
+
+      const emptyRes = await TagDeletionService.queryAffectedBlocks([], mockClient);
+      expect(emptyRes).toEqual({ groups: [], totalBlocks: 0, truncated: false });
+
+      const errRes = await TagDeletionService.queryAffectedBlocks(['vue'], mockClient);
+      expect(errRes).toEqual({ groups: [], totalBlocks: 0, truncated: false });
+    });
+
+    it('formatBatchDeleteRefsMarkdown 按文档分组输出标准思源双链引用并清洗换行与引号', () => {
+      const longText = '这是一段包含 "双引号"\n与换行的非常长的正文内容用于测试截断逻辑，确保超过六十个字符之后能够正确添加省略号保持引用整洁美观';
+      const markdown = TagDeletionService.formatBatchDeleteRefsMarkdown([
+        {
+          rootId: 'doc-1',
+          docTitle: 'Python 学习总纲',
+          blocks: [
+            {
+              id: 'doc-1',
+              rootId: 'doc-1',
+              docTitle: 'Python 学习总纲',
+              type: 'd',
+              content: 'Python 学习总纲',
+              markdown: '',
+              isDocAttr: true,
+              matchedTags: ['Python', 'ToStudy'],
+            },
+            {
+              id: 'blk-1',
+              rootId: 'doc-1',
+              docTitle: 'Python 学习总纲',
+              type: 'p',
+              content: longText,
+              markdown: longText,
+              isDocAttr: false,
+              matchedTags: ['Python'],
+            },
+          ],
+        },
+        {
+          rootId: 'doc-2',
+          docTitle: '第二篇笔记',
+          blocks: [
+            {
+              id: 'blk-2',
+              rootId: 'doc-2',
+              docTitle: '第二篇笔记',
+              type: 'p',
+              content: '简短笔记 #ToStudy#',
+              markdown: '简短笔记 #ToStudy#',
+              isDocAttr: false,
+              matchedTags: ['ToStudy'],
+            },
+          ],
+        },
+      ]);
+
+      expect(markdown).toContain('## Python 学习总纲');
+      expect(markdown).toContain('- ((doc-1 "文档属性: #Python# #ToStudy#"))');
+      expect(markdown).toContain("- ((blk-1 \"这是一段包含 '双引号' 与换行的非常长的正文内容用于测试截断逻辑，确保超过六十个字符之后能够正确添加省略号保持引...\"))");
+      expect(markdown).toContain('## 第二篇笔记');
+      expect(markdown).toContain('- ((blk-2 "简短笔记 #ToStudy#"))');
+      expect(TagDeletionService.formatBatchDeleteRefsMarkdown([])).toBe('');
+    });
+
+    it('getBlockThumbnailText 在长文本中目标标签位于靠后位置时截取含标签上下文', () => {
+      const longBody = '这是一段很长很长的前置引导文字，用于模拟真实笔记中标签出现在段落末尾的情况，前面有很多很多背景描述信息以及详细的上下文记录与说明文字，直到最后才出现目标标签 #ToStudy# 和后续收尾内容。';
+      const snippet = TagDeletionService.getBlockThumbnailText(
+        {
+          content: longBody,
+          markdown: longBody,
+          isDocAttr: false,
+          matchedTags: ['ToStudy'],
+          docTitle: '测试文档',
+        },
+        ['ToStudy'],
+      );
+      expect(snippet.startsWith('...')).toBe(true);
+      expect(snippet).toContain('#ToStudy#');
+    });
+  });
 });

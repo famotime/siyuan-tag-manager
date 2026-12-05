@@ -87,6 +87,12 @@ export function useModalOrchestration(options: {
     progressCurrent: 0,
     progressTotal: 0,
     currentLabel: '',
+    minimized: false,
+    detailsExpanded: false,
+    loadingDetails: false,
+    detailsLoaded: false,
+    affectedGroups: [],
+    detailsTruncated: false,
   });
 
   const renameModal = ref<IRenameModalState>({
@@ -169,7 +175,15 @@ export function useModalOrchestration(options: {
   function getEscapeClosers(): IEscapeCloserEntry[] {
     return [
       { isVisible: () => confirmDialog.value.visible, close: closeConfirmDialog },
-      { isVisible: () => batchDeleteModal.value.visible, canClose: () => !batchDeleteModal.value.executing, close: () => { batchDeleteModal.value.visible = false; } },
+      { isVisible: () => settingsModalVisible.value, close: () => { settingsModalVisible.value = false; } },
+      {
+        isVisible: () => batchDeleteModal.value.visible,
+        canClose: () => !batchDeleteModal.value.executing && !batchDeleteModal.value.minimized,
+        close: () => {
+          batchDeleteModal.value.visible = false;
+          batchDeleteModal.value.minimized = false;
+        },
+      },
       ...dynamicClosers,
       { isVisible: () => rowMenu.value.visible, close: () => { rowMenu.value.visible = false; } },
       { isVisible: () => styleModal.value.visible, close: () => { styleModal.value.visible = false; } },
@@ -179,7 +193,6 @@ export function useModalOrchestration(options: {
       { isVisible: () => reparentModal.value.visible, close: () => { reparentModal.value.visible = false; } },
       { isVisible: () => batchModal.value.visible, canClose: () => !batchModal.value.executing, close: () => { batchModal.value.visible = false; } },
       { isVisible: () => mergeModal.value.visible, canClose: () => !mergeModal.value.executing, close: () => { mergeModal.value.visible = false; } },
-      { isVisible: () => settingsModalVisible.value, close: () => { settingsModalVisible.value = false; } },
     ];
   }
 

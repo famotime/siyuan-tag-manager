@@ -276,6 +276,52 @@ export interface ITagDeleteImpact {
 }
 
 /**
+ * 批量删除影响的单个块明细
+ */
+export interface ITagDeleteAffectedBlock {
+  /** 块 ID */
+  id: string;
+  /** 所属文档根块 ID */
+  rootId: string;
+  /** 所属文档标题 */
+  docTitle: string;
+  /** 块类型（'d' 表示文档根块/文档级属性） */
+  type: string;
+  /** 块纯文本内容 */
+  content: string;
+  /** 块 Markdown 原文 */
+  markdown: string;
+  /** 是否为文档级标签属性命中 */
+  isDocAttr: boolean;
+  /** 本块命中的待删除标签列表 */
+  matchedTags: string[];
+}
+
+/**
+ * 按文档归类的批量删除影响分组
+ */
+export interface ITagDeleteAffectedDocGroup {
+  /** 文档根块 ID */
+  rootId: string;
+  /** 文档标题 */
+  docTitle: string;
+  /** 该文档下受影响的块明细列表 */
+  blocks: ITagDeleteAffectedBlock[];
+}
+
+/**
+ * 批量删除受影响块详情查询结果
+ */
+export interface ITagDeleteAffectedBlocksResult {
+  /** 按文档归类后的分组列表 */
+  groups: ITagDeleteAffectedDocGroup[];
+  /** 本次返回的总块数 */
+  totalBlocks: number;
+  /** 是否受查询上限截断（仍有更多未加载记录） */
+  truncated: boolean;
+}
+
+/**
  * 批量删除标签执行结果
  */
 export interface ITagBatchDeleteResult extends ITagDeleteResult {
