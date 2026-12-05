@@ -1027,6 +1027,8 @@ describe('UI 模块化拆分与组件集成契约测试', () => {
     expect(html).not.toMatch(/<span class="tm-tab-name">多维筛选<\/span>/);
     expect(html).not.toMatch(/<span class="tm-tab-name">关联洞察<\/span>/);
     expect(html).not.toMatch(/<span class="tm-tab-name">健康治理<\/span>/);
+    // 伴生推荐设置已合入偏好设置，顶栏不再渲染独立入口按钮
+    expect(html).not.toContain('sy-line-icon--sparkles');
   });
 
   it('TagTreeView 能够在点击标签跳转后持久化滚动位置，并在返回时恢复原浏览位置', async () => {
@@ -1054,37 +1056,72 @@ describe('UI 模块化拆分与组件集成契约测试', () => {
     expect(saved.lastClickedTag).toBe('tech/backend/python');
   });
 
-  it('TagSettingsModal 渲染时，选项应与单选框同行对齐且选项文字与说明文字有明确层级区分', async () => {
+  it('TagSettingsModal 渲染时，合并标签删除与伴生推荐双分区，选项同行对齐且说明文字全部收拢到 tooltip', async () => {
+    const { createSSRApp } = await import('vue');
+    const { renderToString } = await import('vue/server-renderer');
     const TagSettingsModal = (await import('../src/components/dialogs/TagSettingsModal.vue')).default;
 
-    const html = await renderComponent(TagSettingsModal, {
+    const app = createSSRApp(TagSettingsModal, {
       visible: true,
       config: {
         mode: 'strip_hash',
         replaceWith: '',
       },
+      companionConfig: {
+        enabled: true,
+        triggerMode: 'dual',
+        maxCount: 4,
+        minSimilarity: 0.15,
+        hoverDelayMs: 300,
+      },
+    });
+    app.directive('tooltip', {
+      getSSRProps(binding: any) {
+        return binding.value ? { 'data-tm-tooltip': binding.value } : {};
+      },
     });
 
+    const html = await renderToString(app);
+
     expect(html).toContain('标签管家偏好设置');
+    expect(html).toContain('标签删除行为');
+    expect(html).toContain('伴生标签智能推荐');
     expect(html).toContain('<fieldset');
     expect(html).toContain('<legend');
-    expect(html).toContain('class="is-selected tm-radio-label tm-radio-option"');
+    expect(html).toContain('class="tm-radio-label tm-radio-option is-selected"');
     expect(html).toContain('name="tag-delete-mode"');
+    expect(html).toContain('name="companion-trigger-mode"');
     expect(html).toContain('tm-radio-option-title');
-    expect(html).toContain('tm-radio-option-desc');
-    expect(html).toContain('aria-describedby="mode-desc-strip"');
     expect(html).toContain('tm-setting-inline');
     expect(html).toContain('for="tm-replace-with-input"');
+    expect(html).toContain('data-tm-tooltip="默认推荐：将正文中的 #待办# 剥离为普通文本 待办，保留原有段落文字。"');
+    expect(html).toContain('data-tm-tooltip="在编辑器输入标签或聚焦标签时，自动显示高频伴生标签浮条。"');
+    expect(html).toContain('id="tm-companion-enabled-switch" checked type="checkbox" role="switch" class="b3-switch');
+    expect(html).toContain('已开启');
+    expect(html).not.toContain('label class="b3-switch"');
+    expect(html).not.toContain('tm-radio-option-desc');
+    expect(html).not.toContain('tm-section-hint');
 
-    const replaceHtml = await renderComponent(TagSettingsModal, {
+    const replaceApp = createSSRApp(TagSettingsModal, {
       visible: true,
       config: {
         mode: 'replace_hash',
         replaceWith: '*',
       },
+      companionConfig: {
+        enabled: false,
+        triggerMode: 'input_only',
+        maxCount: 4,
+        minSimilarity: 0.05,
+        hoverDelayMs: 300,
+      },
     });
+    replaceApp.directive('tooltip', {});
+    const replaceHtml = await renderToString(replaceApp);
     expect(replaceHtml).toContain('id="tm-replace-with-input" value="*"');
+    expect(replaceHtml).toContain('已关闭');
     expect(replaceHtml).not.toContain('disabled');
+    expect(replaceHtml).not.toContain('name="companion-trigger-mode"');
   });
 });
 

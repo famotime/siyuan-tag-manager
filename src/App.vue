@@ -20,13 +20,6 @@
           </button>
           <button
             class="tm-icon-btn tm-btn-sm"
-            v-tooltip="'伴生推荐设置'"
-            @click="companionModalVisible = true"
-          >
-            <SyLineIcon name="sparkles" :size="14" />
-          </button>
-          <button
-            class="tm-icon-btn tm-btn-sm"
             :disabled="loading"
             v-tooltip="'刷新全库标签数据'"
             @click="refreshAllData"
@@ -217,20 +210,13 @@
       @confirm="handleReparentTag"
     />
 
-    <!-- 伴生推荐设置弹窗 -->
-    <TagCompanionModal
-      :visible="companionModalVisible"
-      :config="companionConfig"
-      @close="companionModalVisible = false"
-      @save="onSaveCompanionConfig"
-    />
-
-    <!-- 偏好设置弹窗 (包含非文档级标签删除偏好) -->
+    <!-- 偏好设置弹窗 (包含标签删除与伴生推荐偏好) -->
     <TagSettingsModal
       :visible="settingsModalVisible"
       :config="tagDeleteConfig"
+      :companion-config="companionConfig"
       @close="settingsModalVisible = false"
-      @save="onSaveTagDeleteConfig"
+      @save="onSavePluginSettings"
     />
 
     <!-- 通用自绘确认对话框（替代 Electron 下存在指针丢失问题的原生 confirm） -->
@@ -292,7 +278,6 @@ import TagGroupModal from './components/dialogs/TagGroupModal.vue';
 import TagMergeModal from './components/dialogs/TagMergeModal.vue';
 import TagRenameModal from './components/dialogs/TagRenameModal.vue';
 import TagReparentModal from './components/dialogs/TagReparentModal.vue';
-import TagCompanionModal from './components/dialogs/TagCompanionModal.vue';
 import TagSettingsModal from './components/dialogs/TagSettingsModal.vue';
 import TagConfirmModal from './components/dialogs/TagConfirmModal.vue';
 import { TagDeletionService } from './services/TagDeletionService';
@@ -308,8 +293,7 @@ const {
   customColorPresets,
   companionConfig,
   tagDeleteConfig,
-  saveCompanionConfig,
-  saveTagDeleteConfig,
+  savePluginPreferences,
   saveCustomColorPreset,
   removeCustomColorPreset,
   refreshTags,
@@ -328,7 +312,6 @@ const {
 
 // 弹窗编排状态与全局 Escape 关闭链（抽离至 useModalOrchestration）
 const {
-  companionModalVisible,
   settingsModalVisible,
   rowMenu,
   styleModal,
@@ -369,15 +352,12 @@ const {
   jumpToBlock,
 } = useTagFilter();
 
-async function onSaveCompanionConfig(config: ITagCompanionConfig) {
-  await saveCompanionConfig(config, savedViews.value);
-  companionModalVisible.value = false;
-}
-
-async function onSaveTagDeleteConfig(config: ITagDeleteConfig) {
-  await saveTagDeleteConfig(config, savedViews.value);
+async function onSavePluginSettings(payload: {
+  deleteConfig: ITagDeleteConfig;
+  companionConfig: ITagCompanionConfig;
+}) {
+  await savePluginPreferences(payload.deleteConfig, payload.companionConfig, savedViews.value);
   settingsModalVisible.value = false;
-  showMessage('偏好设置已保存', 3000, 'info');
 }
 
 const { healthResult, updateHealthResult, autoResolveIssue } = useTagHygiene();

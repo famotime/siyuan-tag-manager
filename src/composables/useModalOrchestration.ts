@@ -22,12 +22,12 @@ export interface IEscapeCloserEntry {
 
 /**
  * 工作台弹窗编排状态与全局 Escape 关闭链
- * 从 App.vue 抽离：10 个弹窗/菜单状态 + 定位逻辑 + 分层关闭优先级
+ * 从 App.vue 抽离：9 个弹窗/菜单状态 + 定位逻辑 + 分层关闭优先级
  *
  * Escape 关闭优先级：
  * confirmDialog → 动态注册项（registerEscapeCloser，如树内确认对话框/行内编辑态）
  * → rowMenu → styleModal → saveViewModal → renameModal → groupModal → reparentModal
- * → batchModal → mergeModal → companion → settings → 回退
+ * → batchModal → mergeModal → settings → 回退
  *
  * 带 canClose 守卫的弹窗（executing 中）可见时按 Esc 不关闭也不回退
  */
@@ -35,7 +35,6 @@ export function useModalOrchestration(options: {
   /** 全部弹窗均已关闭时 Escape 的回退动作（关闭整个面板） */
   onEscapeFallback: () => void;
 }) {
-  const companionModalVisible = ref(false);
   const settingsModalVisible = ref(false);
 
   const rowMenu = ref<IRowMenuState>({
@@ -166,7 +165,6 @@ export function useModalOrchestration(options: {
       { isVisible: () => reparentModal.value.visible, close: () => { reparentModal.value.visible = false; } },
       { isVisible: () => batchModal.value.visible, canClose: () => !batchModal.value.executing, close: () => { batchModal.value.visible = false; } },
       { isVisible: () => mergeModal.value.visible, canClose: () => !mergeModal.value.executing, close: () => { mergeModal.value.visible = false; } },
-      { isVisible: () => companionModalVisible.value, close: () => { companionModalVisible.value = false; } },
       { isVisible: () => settingsModalVisible.value, close: () => { settingsModalVisible.value = false; } },
     ];
   }
@@ -215,7 +213,6 @@ export function useModalOrchestration(options: {
   }
 
   return {
-    companionModalVisible,
     settingsModalVisible,
     rowMenu,
     styleModal,

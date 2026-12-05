@@ -18,14 +18,13 @@ siyuan-tag-manager/
 │   │   ├── dialogs/                        # 模态弹窗与浮动操作菜单
 │   │   │   ├── TagBatchModal.vue           # 批量文档打标对话框（文档选取子域已抽离）
 │   │   │   ├── TagCompanionBar.vue         # 伴生推荐浮条（由 TagCompanionOverlay 挂载）
-│   │   │   ├── TagCompanionModal.vue       # 伴生推荐设置弹窗
 │   │   │   ├── TagGroupModal.vue           # 标签组维护对话框
 │   │   │   ├── TagMergeModal.vue           # 标签重构与规范化合并对话框
 │   │   │   ├── TagRenameModal.vue          # 标签重命名对话框
 │   │   │   ├── TagReparentModal.vue        # 层级重构对话框
 │   │   │   ├── TagRowMenu.vue              # 资产行内浮动右键/更多操作菜单
 │   │   │   ├── TagSaveViewModal.vue        # 智能筛选视图命名保存弹窗
-│   │   │   ├── TagSettingsModal.vue        # 偏好设置（删除策略等）
+│   │   │   ├── TagSettingsModal.vue        # 偏好设置（删除策略与伴生推荐）
 │   │   │   └── TagStyleModal.vue           # 双主题调色板与别名设置弹窗
 │   │   ├── tabs/                           # 4 大主工作台 Tab 视图
 │   │   │   ├── TagTreeView.vue             # TAB 1: 标签全景资产树（核心逻辑抽离至 4 个 Composable）

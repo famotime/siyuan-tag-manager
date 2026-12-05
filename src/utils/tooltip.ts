@@ -9,17 +9,21 @@ function ensureTooltipElement(): HTMLDivElement {
   if (!tooltipEl) {
     tooltipEl = document.createElement('div');
     tooltipEl.className = 'tm-tooltip-bubble';
+    tooltipEl.setAttribute('role', 'tooltip');
     tooltipEl.style.position = 'fixed';
     tooltipEl.style.zIndex = '999999';
     tooltipEl.style.pointerEvents = 'none';
     tooltipEl.style.opacity = '0';
     tooltipEl.style.transform = 'scale(0.96)';
     tooltipEl.style.transition = 'opacity 0.12s cubic-bezier(0.16, 1, 0.3, 1), transform 0.12s cubic-bezier(0.16, 1, 0.3, 1)';
-    tooltipEl.style.padding = '4px 8px';
-    tooltipEl.style.fontSize = '11px';
-    tooltipEl.style.lineHeight = '14px';
+    tooltipEl.style.padding = '5px 9px';
+    tooltipEl.style.fontSize = '11.5px';
+    tooltipEl.style.lineHeight = '1.45';
     tooltipEl.style.borderRadius = '4px';
-    tooltipEl.style.whiteSpace = 'nowrap';
+    tooltipEl.style.width = 'max-content';
+    tooltipEl.style.maxWidth = 'min(280px, calc(100vw - 16px))';
+    tooltipEl.style.whiteSpace = 'normal';
+    tooltipEl.style.wordBreak = 'break-word';
     tooltipEl.style.boxShadow = '0 4px 14px rgba(0, 0, 0, 0.25)';
     tooltipEl.style.border = '1px solid rgba(255, 255, 255, 0.15)';
     tooltipEl.style.backgroundColor = 'rgba(24, 27, 34, 0.92)';
@@ -99,11 +103,47 @@ export const vTooltip: Directive<HTMLElement, string | undefined> = { mounted(el
     }
   };
 
+  const onFocusIn = () => {
+    const text = el.getAttribute('data-tm-tooltip');
+    if (!text) return;
+    let isKeyboardFocus = false;
+    try {
+      isKeyboardFocus = el.matches(':focus-visible');
+    } catch {
+      isKeyboardFocus = false;
+    }
+    if (!isKeyboardFocus) return;
+    clearTimeout(hideTimer);
+    clearTimeout(showTimer);
+    currentTarget = el;
+    showTooltip(el, text);
+  };
+
+  const onFocusOut = () => {
+    clearTimeout(showTimer);
+    if (currentTarget === el) {
+      hideTooltip();
+    }
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && currentTarget === el) {
+      clearTimeout(showTimer);
+      hideTooltip();
+    }
+  };
+
   (el as any)._tmTooltipEnter = onMouseEnter;
   (el as any)._tmTooltipLeave = onMouseLeave;
+  (el as any)._tmTooltipFocusIn = onFocusIn;
+  (el as any)._tmTooltipFocusOut = onFocusOut;
+  (el as any)._tmTooltipKeyDown = onKeyDown;
 
   el.addEventListener('mouseenter', onMouseEnter);
   el.addEventListener('mouseleave', onMouseLeave);
+  el.addEventListener('focusin', onFocusIn);
+  el.addEventListener('focusout', onFocusOut);
+  el.addEventListener('keydown', onKeyDown);
 }, updated(el, binding) {
   el.setAttribute('data-tm-tooltip', binding.value || '');
   if (currentTarget === el && tooltipEl && tooltipEl.style.opacity === '1') {
@@ -115,6 +155,15 @@ export const vTooltip: Directive<HTMLElement, string | undefined> = { mounted(el
   }
   if ((el as any)._tmTooltipLeave) {
     el.removeEventListener('mouseleave', (el as any)._tmTooltipLeave);
+  }
+  if ((el as any)._tmTooltipFocusIn) {
+    el.removeEventListener('focusin', (el as any)._tmTooltipFocusIn);
+  }
+  if ((el as any)._tmTooltipFocusOut) {
+    el.removeEventListener('focusout', (el as any)._tmTooltipFocusOut);
+  }
+  if ((el as any)._tmTooltipKeyDown) {
+    el.removeEventListener('keydown', (el as any)._tmTooltipKeyDown);
   }
   if (currentTarget === el) {
     hideTooltip();

@@ -549,6 +549,18 @@ export function useTagData() {
     await persistConfig(savedViews);
   }
 
+  async function savePluginPreferences(
+    deleteConfig: ITagDeleteConfig,
+    nextCompanionConfig: ITagCompanionConfig,
+    savedViews?: any[],
+  ) {
+    tagDeleteConfig.value = { ...deleteConfig };
+    companionConfig.value = { ...nextCompanionConfig };
+    TagCompanionService.updateConfig(nextCompanionConfig);
+    await persistConfig(savedViews);
+    showMessage('偏好设置已保存', 3000, 'info');
+  }
+
   return {
     allTags,
     loading,
@@ -561,6 +573,7 @@ export function useTagData() {
     tagDeleteConfig,
     saveCompanionConfig,
     saveTagDeleteConfig,
+    savePluginPreferences,
     saveCustomColorPreset,
     removeCustomColorPreset,
     addCustomTag,

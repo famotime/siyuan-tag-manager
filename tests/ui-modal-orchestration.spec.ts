@@ -5,7 +5,7 @@ import { useModalOrchestration } from '../src/composables/useModalOrchestration'
 /**
  * 弹窗编排与全局 Escape 关闭链测试
  * 关闭优先级与原 App.vue 实现严格一致：
- * rowMenu → styleModal → saveViewModal → batchModal → mergeModal → companion → settings → fallback
+ * rowMenu → styleModal → saveViewModal → batchModal → mergeModal → settings → fallback
  */
 function makeKey(key: string): KeyboardEvent {
   return { key } as KeyboardEvent;
@@ -40,14 +40,9 @@ describe('useModalOrchestration 弹窗编排', () => {
     expect(onEscapeFallback).not.toHaveBeenCalled();
   });
 
-  it('Escape 覆盖布尔弹窗（伴生/设置）并回退关闭面板', () => {
+  it('Escape 覆盖布尔弹窗（设置）并回退关闭面板', () => {
     const onEscapeFallback = vi.fn();
     const m = useModalOrchestration({ onEscapeFallback });
-
-    m.companionModalVisible.value = true;
-    m.handleGlobalKeydown(makeKey('Escape'));
-    expect(m.companionModalVisible.value).toBe(false);
-    expect(onEscapeFallback).not.toHaveBeenCalled();
 
     m.settingsModalVisible.value = true;
     m.handleGlobalKeydown(makeKey('Escape'));
@@ -112,7 +107,6 @@ describe('useModalOrchestration 弹窗编排', () => {
     expect(m.renameModal.value.visible).toBe(false);
     expect(m.groupModal.value.visible).toBe(false);
     expect(m.reparentModal.value.visible).toBe(false);
-    expect(m.companionModalVisible.value).toBe(false);
     expect(m.settingsModalVisible.value).toBe(false);
   });
 
