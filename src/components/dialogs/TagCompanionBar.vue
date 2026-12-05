@@ -12,7 +12,7 @@
   >
     <div class="tm-companion-header">
       <SyLineIcon name="sparkles" :size="13" class="tm-companion-icon" />
-      <span class="tm-companion-title">伴生推荐：</span>
+      <span class="tm-companion-title">相关推荐：</span>
     </div>
 
     <div class="tm-companion-pills">

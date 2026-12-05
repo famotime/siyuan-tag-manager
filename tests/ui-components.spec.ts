@@ -1033,7 +1033,7 @@ describe('UI 模块化拆分与组件集成契约测试', () => {
     expect(html).not.toMatch(/<span class="tm-tab-name">多维筛选<\/span>/);
     expect(html).not.toMatch(/<span class="tm-tab-name">关联洞察<\/span>/);
     expect(html).not.toMatch(/<span class="tm-tab-name">健康治理<\/span>/);
-    // 伴生推荐设置已合入偏好设置，顶栏不再渲染独立入口按钮
+    // 相关推荐设置已合入偏好设置，顶栏不再渲染独立入口按钮
     expect(html).not.toContain('sy-line-icon--sparkles');
   });
 
@@ -1062,7 +1062,7 @@ describe('UI 模块化拆分与组件集成契约测试', () => {
     expect(saved.lastClickedTag).toBe('tech/backend/python');
   });
 
-  it('TagSettingsModal 渲染时，合并标签删除与伴生推荐双分区，选项同行对齐且说明文字全部收拢到 tooltip', async () => {
+  it('TagSettingsModal 渲染时，合并标签删除与相关推荐双分区，选项同行对齐且说明文字全部收拢到 tooltip', async () => {
     const { createSSRApp } = await import('vue');
     const { renderToString } = await import('vue/server-renderer');
     const TagSettingsModal = (await import('../src/components/dialogs/TagSettingsModal.vue')).default;

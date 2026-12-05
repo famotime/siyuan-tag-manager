@@ -262,7 +262,7 @@ export function useTagData() {
       await persistConfig();
 
       if (result.success) {
-        // 标签已从全库移除：标记伴生推荐共现索引待重建
+        // 标签已从全库移除：标记相关推荐共现索引待重建
         TagCompanionCache.markDirty();
       }
       if (result.errors.length > 0) {
@@ -508,7 +508,7 @@ export function useTagData() {
       }
       await persistConfig();
       await refreshTags();
-      // 层级已变更：标记伴生推荐共现索引待重建
+      // 层级已变更：标记相关推荐共现索引待重建
       TagCompanionCache.markDirty();
       showMessage(`已成功更新 ${moves.length} 项标签层级！`, 3000, 'info');
       return { success: true };
@@ -633,7 +633,7 @@ export function useTagData() {
       // 3. 应用样式后持久化存储配置
       await persistConfig(savedViews);
       // 数据刷新统一由调用层（App.refreshAllData）收口；失败路径保留刷新以回滚展示真实内核状态
-      // 标签名已变更：标记伴生推荐共现索引待重建
+      // 标签名已变更：标记相关推荐共现索引待重建
       TagCompanionCache.markDirty();
 
       return { success: true };
@@ -649,7 +649,7 @@ export function useTagData() {
     companionConfig.value = { ...config };
     TagCompanionService.updateConfig(config);
     await persistConfig(savedViews);
-    showMessage('伴生推荐设置已保存', 3000, 'info');
+    showMessage('相关推荐设置已保存', 3000, 'info');
   }
 
   async function saveTagDeleteConfig(config: ITagDeleteConfig, savedViews?: any[]) {

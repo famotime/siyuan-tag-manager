@@ -5,7 +5,7 @@ import TagCompanionBar from '../components/dialogs/TagCompanionBar.vue';
 import { TagDomDecorator } from './TagDomDecorator';
 
 /**
- * 伴生推荐浮条视图层（自 TagCompanionService 拆分）
+ * 相关推荐浮条视图层（自 TagCompanionService 拆分）
  *
  * 职责边界：Vue 应用挂载/卸载、气泡响应式状态、视窗边界避让定位、
  * 文档头部 chip 增量注入。事件检测与推荐调度仍由 TagCompanionService 负责。

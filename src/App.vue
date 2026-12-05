@@ -217,7 +217,7 @@
       @confirm="handleReparentTag"
     />
 
-    <!-- 偏好设置弹窗 (包含标签删除与伴生推荐偏好) -->
+    <!-- 偏好设置弹窗 (包含标签删除与相关推荐偏好) -->
     <TagSettingsModal
       :visible="settingsModalVisible"
       :config="tagDeleteConfig"

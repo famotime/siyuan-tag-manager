@@ -17,14 +17,14 @@ siyuan-tag-manager/
 │   ├── components/                         # UI 组件库
 │   │   ├── dialogs/                        # 模态弹窗与浮动操作菜单
 │   │   │   ├── TagBatchModal.vue           # 批量文档打标对话框（文档选取子域已抽离）
-│   │   │   ├── TagCompanionBar.vue         # 伴生推荐浮条（由 TagCompanionOverlay 挂载）
+│   │   │   ├── TagCompanionBar.vue         # 相关推荐浮条（由 TagCompanionOverlay 挂载）
 │   │   │   ├── TagGroupModal.vue           # 标签组维护对话框
 │   │   │   ├── TagMergeModal.vue           # 标签重构与规范化合并对话框
 │   │   │   ├── TagRenameModal.vue          # 标签重命名对话框
 │   │   │   ├── TagReparentModal.vue        # 层级重构对话框
 │   │   │   ├── TagRowMenu.vue              # 资产行内浮动右键/更多操作菜单
 │   │   │   ├── TagSaveViewModal.vue        # 智能筛选视图命名保存弹窗
-│   │   │   ├── TagSettingsModal.vue        # 偏好设置（删除策略与伴生推荐）
+│   │   │   ├── TagSettingsModal.vue        # 偏好设置（删除策略与相关推荐）
 │   │   │   └── TagStyleModal.vue           # 双主题调色板与别名设置弹窗
 │   │   ├── tabs/                           # 4 大主工作台 Tab 视图
 │   │   │   ├── TagTreeView.vue             # TAB 1: 标签全景资产树（核心逻辑抽离至 4 个 Composable）
@@ -51,8 +51,8 @@ siyuan-tag-manager/
 │   │   ├── TagBlockAppender.ts             # 伴生采纳时块尾追加 #tag#
 │   │   ├── TagCompanionCache.ts            # 共现图谱内存倒排索引缓存池
 │   │   ├── TagCompanionOverlay.ts          # 伴生浮条视图挂载/定位/文档头 chip 注入
-│   │   ├── TagCompanionRecommender.ts      # 伴生推荐决策（上下文排除/缓存查询/兜底）
-│   │   ├── TagCompanionService.ts          # 伴生推荐全局事件检测与采纳调度
+│   │   ├── TagCompanionRecommender.ts      # 相关推荐决策（上下文排除/缓存查询/兜底）
+│   │   ├── TagCompanionService.ts          # 相关推荐全局事件检测与采纳调度
 │   │   ├── TagCooccurrenceService.ts       # 共现图谱算法 + fetchCooccurrenceGraph 编排
 │   │   ├── TagConfigStore.ts               # 配置统一存储（读-合并-写，防整文件覆盖）
 │   │   ├── TagCreationService.ts           # 标签创建校验与上下文注入
@@ -74,7 +74,7 @@ siyuan-tag-manager/
 │   │   └── palette.ts                      # 8 组精调双主题预设色盘 + DEFAULT_GROUP_COLOR
 │   ├── types/                              # TypeScript 静态类型与接口声明
 │   │   ├── api.d.ts                        # 内核 API 数据结构
-│   │   ├── companion.ts                    # 伴生推荐配置与候选类型
+│   │   ├── companion.ts                    # 相关推荐配置与候选类型
 │   │   ├── tag.ts                          # 标签实体、节点、图谱、体检数据模型
 │   │   └── ui.ts                           # 视图 Tab、弹窗参数、菜单状态模型
 │   ├── utils/                              # 通用工具函数
@@ -136,7 +136,7 @@ siyuan-tag-manager/
 | :--- | :--- | :--- | :--- |
 | **表现层 (Presentation)** | `src/App.vue`<br>`src/components/tabs/*`<br>`src/components/dialogs/*` | UI 呈现与用户交互；App.vue 仅保留 Tab 导航、业务 handler 与图谱编排，弹窗状态托管给 useModalOrchestration | 依赖 Composables 与 Types |
 | **状态编排层 (Composables)** | `src/composables/*`（9 个） | 跨组件状态域（数据/筛选/体检）+ 组件内子域（树拖拽/重命名/滚动/热度/弹窗/文档选取），全部为可独立单测的纯逻辑单元 | 依赖 Services 与 Types；生命周期钩子由组件层注册 |
-| **纯领域服务层 (Domain Services)** | `src/services/*`（21 个领域模块） | 纯算法与领域编排：树构建、SQL 组装、拼音匹配、Jaccard 关联、时序分析、体检诊断、伴生推荐 | 无 UI 依赖；网络访问经 `transport`/`requestFn` 注入 |
+| **纯领域服务层 (Domain Services)** | `src/services/*`（21 个领域模块） | 纯算法与领域编排：树构建、SQL 组装、拼音匹配、Jaccard 关联、时序分析、体检诊断、相关推荐 | 无 UI 依赖；网络访问经 `transport`/`requestFn` 注入 |
 | **基础设施与适配层 (Infrastructure)** | `src/services/TagApiClient.ts`<br>`src/services/TagConfigStore.ts`<br>`src/index.ts`<br>`src/main.ts` | 内核 HTTP 传输（postRaw 信封/request 规范化）、配置持久化（读-合并-写）、Dock/快捷键/顶栏 | 唯一允许触碰 fetch 与思源宿主 API 的层 |
 | **共享工具层 (Utils)** | `src/utils/tagText.ts`<br>`src/utils/tooltip.ts`<br>`src/utils/batchTagBridge.ts`<br>`src/utils/batchTagModalManager.ts` | 标签文本处理全库唯一实现、Tooltip 指令、批量弹窗事件桥与管理器 | 叶子模块，被各层引用 |
 | **设计系统层 (Design System)** | `src/styles/*`<br>`src/index.scss`<br>`src/components/SiyuanTheme/*` | 双主题 WCAG AA+ 色彩、语义变量（`--tm-badge-*`）、防污染线框图标、Tooltip 规范 | 全局应用 |

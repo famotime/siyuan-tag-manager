@@ -3,7 +3,7 @@ import { TagCompanionOverlay } from '../src/services/TagCompanionOverlay';
 import { TagCompanionService } from '../src/services/TagCompanionService';
 
 /**
- * 伴生推荐浮条视图状态机与全局服务生命周期对称性测试
+ * 相关推荐浮条视图状态机与全局服务生命周期对称性测试
  * （视图挂载/定位/chip 注入自 TagCompanionService 拆分至 TagCompanionOverlay）
  */
 const CANDIDATES = [

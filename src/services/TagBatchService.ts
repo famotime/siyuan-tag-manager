@@ -103,7 +103,7 @@ export class TagBatchService {
       }
     }
 
-    // 标签数据已变更：标记伴生推荐共现索引待重建
+    // 标签数据已变更：标记相关推荐共现索引待重建
     if (updatedCount > 0) {
       TagCompanionCache.markDirty();
     }

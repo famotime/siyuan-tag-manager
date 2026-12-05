@@ -45,7 +45,7 @@ export class TagCompanionService {
   private static cleanupListeners: Array<() => void> = [];
 
   /**
-   * 初始化伴生推荐全局服务
+   * 初始化相关推荐全局服务
    */
   public static init(customConfig?: Partial<ITagCompanionConfig>): () => void {
     if (this.isInitialized) {
@@ -433,7 +433,7 @@ export class TagCompanionService {
       const text = node.textContent || '';
       const textBefore = text.substring(0, range.startOffset).trimEnd();
 
-      // 若正处于单井号未闭合打字态 (例如 "#ai")，严格抑制伴生推荐，避免遮挡原生补全菜单
+      // 若正处于单井号未闭合打字态 (例如 "#ai")，严格抑制相关推荐，避免遮挡原生补全菜单
       if (this.isUnclosedTagText(textBefore)) {
         this.hide();
         return;

@@ -33,8 +33,16 @@ import type { ITagDeleteConfig, TTagDeleteMode } from '@/types/tag';
 import { DEFAULT_TAG_DELETE_CONFIG } from '@/types/tag';
 
 // 注册专属标签管家 SVG 图标
-const TAG_MANAGER_ICON_SVG = `<symbol id="iconTagManager" viewBox="0 0 1024 1024">
-  <path fill="currentColor" d="M938.666667 470.186667l-384-384C531.626667 63.146667 500.906667 51.2 469.333333 51.2H170.666667C104.533333 51.2 51.2 104.533333 51.2 170.666667v298.666666c0 31.573333 11.946667 62.293333 34.986667 85.333334l384 384c46.933333 46.933333 123.733333 46.933333 170.666666 0l297.813334-297.813334c46.933333-46.933333 46.933333-123.733333 0-170.666666zM277.333333 341.333333c-35.413333 0-64-28.586667-64-64s28.586667-64 64-64 64 28.586667 64 64-28.586667 64-64 64z"/>
+const TAG_MANAGER_ICON_SVG = `<symbol id="iconTagManager" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="0.833" stroke-linecap="round" stroke-linejoin="round">
+  <g style="fill: none; stroke: currentColor; stroke-width: 0.833; stroke-linecap: round; stroke-linejoin: round;">
+    <path d="M7.75 5.25 C9.5 2.75 11.5 1.75 14 2"/>
+    <path d="M3.712 5.651 L6.462 3.335 C7.206 2.708 8.294 2.708 9.038 3.335 L11.788 5.651 C12.24 6.031 12.5 6.591 12.5 7.18 L12.5 11.75 C12.5 12.855 11.605 13.75 10.5 13.75 L5 13.75 C3.895 13.75 3 12.855 3 11.75 L3 7.18 C3 6.591 3.26 6.031 3.712 5.651 Z"/>
+    <circle cx="7.75" cy="5.25" r="0.55" fill="currentColor" stroke="none" style="fill: currentColor; stroke: none;"/>
+    <line x1="6.5" y1="8" x2="6.5" y2="12.25"/>
+    <line x1="9" y1="8" x2="9" y2="12.25"/>
+    <line x1="5.25" y1="9" x2="10.25" y2="9"/>
+    <line x1="5.25" y1="11.25" x2="10.25" y2="11.25"/>
+  </g>
 </symbol>`;
 
 const STORAGE_NAME = TAG_MANAGER_CONFIG_STORAGE;

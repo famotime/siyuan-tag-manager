@@ -16,7 +16,7 @@
 | 2 | 全局 loading 机 | 单个 `loading` 布尔被 6 条异步流写入 | `useTagData.ts:26`、`App.vue:822` |
 | 3 | 筛选查询机 | `querySeq` 竞态序号 + `queryLoading` 布尔 | `useTagFilter.ts:25-60` |
 | 4 | 拖拽重构机 | `draggingTagLabel`/`dragIndicator`/`isDraggingOverScrollerBlank`/`isExecutingReparent` 5 个松散标志 | `useTreeDragDrop.ts:38-50` |
-| 5 | 伴生推荐机 | `hoverTimer` 单例定时器 + Overlay `visible/activeIndex/acceptedLabels` | `TagCompanionService.ts:34-41`、`TagCompanionOverlay.ts:16-22` |
+| 5 | 相关推荐机 | `hoverTimer` 单例定时器 + Overlay `visible/activeIndex/acceptedLabels` | `TagCompanionService.ts:34-41`、`TagCompanionOverlay.ts:16-22` |
 | 6 | 共现索引缓存机 | `ready/dirty/isBuilding` 三布尔 | `TagCompanionCache.ts:15-20` |
 | 7 | 块定位轮询机 | setTimeout 递归重试链 + `retries` 闭包变量 | `TagNavigationService.ts:67-104` |
 | 8 | 标签身份迁移协议 | 重命名需手动同步 6 处状态（metadataMap/customTags/tagGroups/savedViews/activeFilter/CSS） | `useTagData.ts:388-479`、`App.vue:737-773` |
