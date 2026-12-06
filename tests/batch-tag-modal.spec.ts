@@ -205,6 +205,40 @@ describe('批量打标桥接与独立全局模态窗测试', () => {
       expect(mockAppInstance.unmount).toHaveBeenCalled();
     });
 
+    it('正在执行批量打标 (executing=true) 时按 Escape 不强行销毁独立模态窗', async () => {
+      const { TagBatchService } = await import('../src/services/TagBatchService');
+      let resolveExec!: (v: boolean) => void;
+      const execSpy = vi.spyOn(TagBatchService, 'executeBatchTagging').mockImplementation(
+        async (_docIds, _tags, onExecutingChange) => {
+          onExecutingChange?.(true);
+          return new Promise<boolean>((resolve) => {
+            resolveExec = (ok: boolean) => {
+              onExecutingChange?.(false);
+              resolve(ok);
+            };
+          });
+        },
+      );
+
+      await openStandaloneBatchModal([{ id: 'doc-exec', title: '执行中文档' }]);
+      const componentProps = mockCreateApp.mock.calls[0][1] as any;
+      const execPromise = componentProps.onExecute({ docIds: ['doc-exec'], tags: ['Vue'] });
+      await Promise.resolve();
+
+      expect(componentProps.state.executing).toBe(true);
+
+      // 执行中按 Escape：不应卸载容器
+      (globalThis as any).window.dispatchEvent({ type: 'keydown', key: 'Escape' });
+      expect((globalThis as any).document.getElementById('siyuan-tag-manager-batch-modal-root')).not.toBeNull();
+      expect(mockAppInstance.unmount).not.toHaveBeenCalled();
+
+      // 完成执行后自动关闭
+      resolveExec(true);
+      await execPromise;
+      expect((globalThis as any).document.getElementById('siyuan-tag-manager-batch-modal-root')).toBeNull();
+      execSpy.mockRestore();
+    });
+
     it('重复调用 openStandaloneBatchModal 时会自动先清理旧弹窗，保证单例', async () => {
       await openStandaloneBatchModal([{ id: 'doc-first', title: '第一批' }]);
       await openStandaloneBatchModal([{ id: 'doc-second', title: '第二批' }]);

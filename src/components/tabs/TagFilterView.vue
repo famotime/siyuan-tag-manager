@@ -285,7 +285,7 @@ import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import type { ITagItem, ITagMatchedBlock, ISmartTagView, TagFilterConditionMode } from '../../types/tag';
 import { TagPinyinAliasService } from '../../services/TagPinyinAliasService';
 import { TagFilterEngine } from '../../services/TagFilterEngine';
-import { stripTagHash } from '../../utils/tagText';
+import { escapeHtml, stripTagHash } from '../../utils/tagText';
 import SyLineIcon from '../SiyuanTheme/SyLineIcon.vue';
 
 const props = defineProps<{
@@ -493,12 +493,6 @@ function resetFilterBoxHeight() {
 function highlightTags(text: string): string {
   if (!text) return '';
   // 先整体 HTML 转义再包装标签高亮 span，防止块内容中的 HTML 注入 v-html
-  const escaped = text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-  return escaped.replace(/#([^#]+)#/g, '<span class="tm-matched-tag">#$1#</span>');
+  return escapeHtml(text).replace(/#([^#]+)#/g, '<span class="tm-matched-tag">#$1#</span>');
 }
 </script>

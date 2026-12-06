@@ -1,4 +1,4 @@
-import { computed, onUnmounted, ref, watch } from 'vue';
+import { computed, getCurrentInstance, onUnmounted, ref, watch } from 'vue';
 import { TagBatchService } from '../services/TagBatchService';
 import type { IBatchModalState, IBatchDocItem } from '../types/ui';
 
@@ -170,9 +170,16 @@ export function useDocSelection(options: {
     }, 350);
   }
 
-  onUnmounted(() => {
+  function cleanup() {
     clearTimeout(searchTimer);
-  });
+    searchTimer = null;
+  }
+
+  if (getCurrentInstance()) {
+    onUnmounted(() => {
+      cleanup();
+    });
+  }
 
   // 竞态防护：仅接受最新一次搜索的结果
   let searchSeq = 0;
@@ -278,5 +285,6 @@ export function useDocSelection(options: {
     loadDocsFromNotebook,
     syncManualDocIds,
     commitExecuteContext,
+    cleanup,
   };
 }

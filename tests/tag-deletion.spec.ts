@@ -419,7 +419,7 @@ describe('TagDeletionService 标签删除与格式化清洗测试', () => {
 
       expect(markdown).toContain('## Python 学习总纲');
       expect(markdown).toContain('- ((doc-1 "文档属性: #Python# #ToStudy#"))');
-      expect(markdown).toContain("- ((blk-1 \"这是一段包含 '双引号' 与换行的非常长的正文内容用于测试截断逻辑，确保超过六十个字符之后能够正确添加省略号保持引...\"))");
+      expect(markdown).toContain('- ((blk-1 "这是一段包含 \'双引号\' 与换行的非常长的正文内容用于测试截断逻辑，确保超过六十个字符之后能够正确添加省略号保持引..."))');
       expect(markdown).toContain('## 第二篇笔记');
       expect(markdown).toContain('- ((blk-2 "简短笔记 #ToStudy#"))');
       expect(TagDeletionService.formatBatchDeleteRefsMarkdown([])).toBe('');

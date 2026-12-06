@@ -197,4 +197,16 @@ describe('useDocSelection 文档选取子域', () => {
 
     expect(selectedDocs.value.map(d => d.id)).toEqual(['already', 'nb-doc-1']);
   });
+
+  it('在非组件上下文调用 useDocSelection 不应触发 Vue onUnmounted 生命周期警告且提供 cleanup', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { cleanup } = setup(makeState());
+    expect(typeof cleanup).toBe('function');
+    cleanup();
+    const vueOnUnmountedWarns = warnSpy.mock.calls.filter(
+      args => String(args[0] || '').includes('onUnmounted is called when there is no active component instance'),
+    );
+    expect(vueOnUnmountedWarns).toHaveLength(0);
+    warnSpy.mockRestore();
+  });
 });

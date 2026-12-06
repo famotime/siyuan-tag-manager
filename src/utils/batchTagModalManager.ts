@@ -67,9 +67,10 @@ export async function openStandaloneBatchModal(
   standaloneContainer.className = 'siyuan-tag-manager-standalone-root';
   document.body.appendChild(standaloneContainer);
 
-  // 4. 监听 Escape 快捷键关闭
+  // 4. 监听 Escape 快捷键关闭（执行期间禁止强行关闭）
   keydownListener = (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
+      if (state.executing) return;
       closeStandaloneBatchModal();
     }
   };

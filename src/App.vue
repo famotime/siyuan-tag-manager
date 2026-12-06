@@ -257,10 +257,11 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { showMessage } from 'siyuan';
-import type { ITagHealthIssue, ITagMetadata, ITagGroup, ITagCombination, ITagDeleteConfig } from './types/tag';
+import type { ITagHealthIssue, ITagMetadata, ITagGroup, ITagDeleteConfig } from './types/tag';
 import type { ITagCompanionConfig } from './types/companion';
 import type {
   TabType,
+  IStyleModalState,
 } from './types/ui';
 import type { IColorPreset } from './styles/palette';
 import { DEFAULT_GROUP_COLOR } from './styles/palette';
@@ -272,10 +273,7 @@ import { TagGovernanceService } from './services/TagGovernanceService';
 import { TagBatchService } from './services/TagBatchService';
 import { TagGroupService } from './services/TagGroupService';
 import { TagTreeService } from './services/TagTreeService';
-import { TagCooccurrenceService } from './services/TagCooccurrenceService';
-import type { ITagGraphData } from './services/TagCooccurrenceService';
-import { TagTimelineService } from './services/TagTimelineService';
-import type { ITagTimelineStats } from './services/TagTimelineService';
+import { TagDeletionService } from './services/TagDeletionService';
 import { toggleTagManagerDock } from './main';
 import { batchTagBridge } from './utils/batchTagBridge';
 import { TAG_DATA_CHANGED_EVENT } from './utils/batchTagModalManager';
@@ -285,6 +283,8 @@ import { useTagData } from './composables/useTagData';
 import { useTagFilter } from './composables/useTagFilter';
 import { useTagHygiene } from './composables/useTagHygiene';
 import { useModalOrchestration } from './composables/useModalOrchestration';
+import { useBatchDeleteFlow } from './composables/useBatchDeleteFlow';
+import { useGraphInsights } from './composables/useGraphInsights';
 
 // 视图与弹窗子组件
 import SyLineIcon from './components/SiyuanTheme/SyLineIcon.vue';
@@ -303,8 +303,6 @@ import TagReparentModal from './components/dialogs/TagReparentModal.vue';
 import TagSettingsModal from './components/dialogs/TagSettingsModal.vue';
 import TagConfirmModal from './components/dialogs/TagConfirmModal.vue';
 import TagBatchDeleteModal from './components/dialogs/TagBatchDeleteModal.vue';
-import { TagDeletionService } from './services/TagDeletionService';
-import { copyTextToClipboard } from './utils/clipboard';
 
 // 1. 数据状态与 Composables 初始化
 const {
@@ -391,12 +389,29 @@ const { healthResult, updateHealthResult, autoResolveIssue } = useTagHygiene();
 // 2. 局部视图控制状态（弹窗状态已抽离至 useModalOrchestration）
 const currentTab = ref<TabType>('tree');
 
-// 3. 图谱与时序状态
-const graphData = ref<ITagGraphData>({ nodes: [], links: [] });
-const tagCombinations = ref<ITagCombination[]>([]);
-const selectedGraphTag = ref('');
-const associatedTags = ref<Array<{ label: string; weight: number; jaccard: number }>>([]);
-const timelineStats = ref<ITagTimelineStats | null>(null);
+// 3. 图谱与时序协调（抽离至 useGraphInsights）
+const {
+  graphData,
+  tagCombinations,
+  selectedGraphTag,
+  associatedTags,
+  timelineStats,
+  topLinks,
+  loadGraphData,
+  loadTimelineStats,
+  onFocusTagChange,
+  viewTagNetwork,
+  combineFilterWithAssociated,
+  handleSaveAsGroup,
+} = useGraphInsights({
+  currentTab,
+  activeFilter,
+  selectedSmartViewId,
+  groupModal,
+  beginLoading,
+  endLoading,
+  runQuery,
+});
 
 const tabs = computed(() => [
   { id: 'tree' as const, name: '全景', iconName: 'folder-tree' },
@@ -414,12 +429,6 @@ const tabs = computed(() => [
     badge: healthResult.value.issues.length,
   },
 ]);
-
-const topLinks = computed(() => {
-  return [...graphData.value.links]
-    .sort((a, b) => b.weight - a.weight)
-    .slice(0, 15);
-});
 
 // 4. 事件响应与业务编排
 async function refreshAllData() {
@@ -476,160 +485,26 @@ function handleBatchFilterTags(labels: string[]) {
   runQuery();
 }
 
-let batchDeleteImpactSeq = 0;
-let batchDeleteDetailsSeq = 0;
-const copyingBatchDeleteRefs = ref(false);
-
-function handleTreeRemoveTag(label: string) {
-  openBatchDeleteDialog([label]);
-}
-
-async function openBatchDeleteDialog(labels: string[]) {
-  const uniqueLabels = TagDeletionService.normalizeUniqueLabels(labels);
-  if (uniqueLabels.length === 0) return;
-
-  const seq = ++batchDeleteImpactSeq;
-  batchDeleteDetailsSeq++;
-  Object.assign(batchDeleteModal.value, {
-    visible: true,
-    labels: uniqueLabels,
-    impact: { blockCount: 0, docCount: 0, tagCount: uniqueLabels.length, estimated: false },
-    loadingImpact: true,
-    executing: false,
-    progressCurrent: 0,
-    progressTotal: uniqueLabels.length,
-    currentLabel: '',
-    minimized: false,
-    detailsExpanded: false,
-    loadingDetails: false,
-    detailsLoaded: false,
-    affectedGroups: [],
-    detailsTruncated: false,
-  });
-
-  const impact = await TagDeletionService.queryDeleteImpact(uniqueLabels, allTags.value);
-  if (seq === batchDeleteImpactSeq && batchDeleteModal.value.visible) {
-    batchDeleteModal.value.impact = impact;
-    batchDeleteModal.value.loadingImpact = false;
-  }
-}
-
-async function toggleBatchDeleteDetails() {
-  if (batchDeleteModal.value.loadingImpact) return;
-  const canExpand = batchDeleteModal.value.impact.blockCount > 0 || batchDeleteModal.value.impact.docCount > 0;
-  if (!canExpand) return;
-
-  const nextExpanded = !batchDeleteModal.value.detailsExpanded;
-  batchDeleteModal.value.detailsExpanded = nextExpanded;
-  if (!nextExpanded || batchDeleteModal.value.detailsLoaded || batchDeleteModal.value.loadingDetails) {
-    return;
-  }
-
-  const seq = ++batchDeleteDetailsSeq;
-  const labels = [...batchDeleteModal.value.labels];
-  batchDeleteModal.value.loadingDetails = true;
-  try {
-    const res = await TagDeletionService.queryAffectedBlocks(labels, TagApiClient, { limit: 2000 });
-    if (seq === batchDeleteDetailsSeq && batchDeleteModal.value.visible) {
-      batchDeleteModal.value.affectedGroups = res.groups;
-      batchDeleteModal.value.detailsTruncated = res.truncated;
-      batchDeleteModal.value.detailsLoaded = true;
-    }
-  } finally {
-    if (seq === batchDeleteDetailsSeq) {
-      batchDeleteModal.value.loadingDetails = false;
-    }
-  }
-}
-
-async function copyBatchDeleteRefs() {
-  if (copyingBatchDeleteRefs.value || batchDeleteModal.value.loadingDetails) return;
-  copyingBatchDeleteRefs.value = true;
-  try {
-    let groups = batchDeleteModal.value.affectedGroups || [];
-    if (!batchDeleteModal.value.detailsLoaded || batchDeleteModal.value.detailsTruncated) {
-      const fullRes = await TagDeletionService.queryAffectedBlocks(
-        batchDeleteModal.value.labels,
-        TagApiClient,
-        { limit: 0 },
-      );
-      groups = fullRes.groups;
-    }
-
-    const markdown = TagDeletionService.formatBatchDeleteRefsMarkdown(groups);
-    if (!markdown) {
-      showMessage('暂无可复制的引用内容', 2500, 'info');
-      return;
-    }
-
-    const copied = await copyTextToClipboard(markdown);
-    if (copied) {
-      const blockTotal = groups.reduce((sum, g) => sum + g.blocks.length, 0);
-      showMessage(`已复制 ${blockTotal} 条引用（${groups.length} 篇文档）到剪贴板`, 3000, 'info');
-    } else {
-      showMessage('复制到剪贴板失败，请检查剪贴板权限', 3500, 'error');
-    }
-  } finally {
-    copyingBatchDeleteRefs.value = false;
-  }
-}
-
-function jumpFromBatchDelete(rootId: string, blockId: string) {
-  batchDeleteModal.value.minimized = true;
-  jumpToBlock(rootId, blockId);
-}
-
-function restoreBatchDeleteModal() {
-  batchDeleteModal.value.minimized = false;
-}
-
-function closeBatchDeleteModal() {
-  if (batchDeleteModal.value.executing) return;
-  batchDeleteModal.value.visible = false;
-  batchDeleteModal.value.minimized = false;
-}
-
-async function confirmBatchDelete() {
-  const labels = [...batchDeleteModal.value.labels];
-  if (labels.length === 0) return;
-
-  batchDeleteModal.value.executing = true;
-  batchDeleteModal.value.progressCurrent = 0;
-  batchDeleteModal.value.progressTotal = labels.length;
-  batchDeleteModal.value.currentLabel = labels[0] || '';
-
-  try {
-    const res = await handleBatchRemoveTags(labels, (current, total, currentLabel) => {
-      batchDeleteModal.value.progressCurrent = current;
-      batchDeleteModal.value.progressTotal = total;
-      batchDeleteModal.value.currentLabel = currentLabel;
-    });
-
-    if (res.deletedTags.length > 0) {
-      const delSet = new Set(res.deletedTags);
-      activeFilter.value = {
-        includeTags: activeFilter.value.includeTags.filter(t => !delSet.has(t)),
-        optionalTags: (activeFilter.value.optionalTags || []).filter(t => !delSet.has(t)),
-        excludeTags: activeFilter.value.excludeTags.filter(t => !delSet.has(t)),
-      };
-      if (
-        activeFilter.value.includeTags.length === 0
-        && (activeFilter.value.optionalTags?.length || 0) === 0
-        && activeFilter.value.excludeTags.length === 0
-      ) {
-        matchedBlocks.value = [];
-      }
-    }
-
-    batchDeleteModal.value.visible = false;
-    batchDeleteModal.value.minimized = false;
-    if (res.deletedTags.length > 0) {
-      await refreshAllData();
-    }
-  } finally {
-    batchDeleteModal.value.executing = false;
-  }
-}
+// 4.5 批量/单条删除确认与影响统计流（抽离至 useBatchDeleteFlow）
+const {
+  copyingBatchDeleteRefs,
+  handleTreeRemoveTag,
+  openBatchDeleteDialog,
+  toggleBatchDeleteDetails,
+  copyBatchDeleteRefs,
+  jumpFromBatchDelete,
+  restoreBatchDeleteModal,
+  closeBatchDeleteModal,
+  confirmBatchDelete,
+} = useBatchDeleteFlow({
+  batchDeleteModal,
+  allTags,
+  activeFilter,
+  matchedBlocks,
+  handleBatchRemoveTags,
+  jumpToBlock,
+  refreshAllData,
+});
 
 async function handleBatchAddToGroup(groupId: string, labels: string[]) {
   const targetGroup = tagGroups.value.find(g => g.id === groupId);
@@ -708,8 +583,10 @@ async function onRemoveCustomColorPreset(presetId: string) {
   showMessage('已移除自定义主题预设', 2500, 'info');
 }
 
-async function saveTagStyle() {
-  const { label, presetId, backgroundColor, textColor, darkBackgroundColor, darkTextColor, icon, aliasesText } = styleModal.value;
+async function saveTagStyle(payload?: IStyleModalState) {
+  const target = payload || styleModal.value;
+  Object.assign(styleModal.value, target);
+  const { label, presetId, backgroundColor, textColor, darkBackgroundColor, darkTextColor, icon, aliasesText } = target;
   const aliases = aliasesText.split(',').map(s => s.trim()).filter(Boolean);
 
   const meta: ITagMetadata = {
@@ -885,34 +762,33 @@ async function confirmMerge(payload: { targetLabel: string; setAsAlias: boolean 
   try {
     const res = await TagApiClient.executeMergePlan(plan);
     if (res.success) {
-      // 合并成功：按统一身份迁移协议把所有源标签的元数据/标签组/智能视图引用迁到目标
-      for (const src of plan.sourceLabels) {
-        migrateTagReferences(src, plan.targetLabel);
-        migrateActiveFilter(src, plan.targetLabel);
-      }
-
-      // 若勾选沉淀为别名，则把各源标签名合并记入目标标签 aliases
-      if (plan.setAsAliasAfterMerge) {
-        const existingTargetMeta = metadataMap.value.get(plan.targetLabel);
-        const mergedAliases = Array.from(new Set([
-          ...(existingTargetMeta?.aliases || []),
-          ...plan.sourceLabels.filter(s => s !== plan.targetLabel),
-        ]));
-        metadataMap.value.set(plan.targetLabel, {
-          ...(existingTargetMeta || { label: plan.targetLabel, updatedAt: Date.now() }),
-          label: plan.targetLabel,
-          aliases: mergedAliases,
-          updatedAt: Date.now(),
-        });
-      }
-
-      await persistConfig(savedViews.value);
-      const msg = plan.sourceLabels.length > 1
-        ? `成功将 ${plan.sourceLabels.length} 个标签合并到 "${plan.targetLabel}"`
-        : `成功合并标签 "${plan.sourceLabels[0]}" 到 "${plan.targetLabel}"`;
-      showMessage(msg, 3000, 'info');
-      mergeModal.value.visible = false;
-      await refreshAllData();
+      const moves = plan.sourceLabels.map(src => ({ oldLabel: src, newLabel: plan.targetLabel }));
+      await syncAfterTagIdentityChange(moves, {
+        migrateRefsAndPersist: true,
+        beforePersist: () => {
+          // 若勾选沉淀为别名，则把各源标签名合并记入目标标签 aliases
+          if (plan.setAsAliasAfterMerge) {
+            const existingTargetMeta = metadataMap.value.get(plan.targetLabel);
+            const mergedAliases = Array.from(new Set([
+              ...(existingTargetMeta?.aliases || []),
+              ...plan.sourceLabels.filter(s => s !== plan.targetLabel),
+            ]));
+            metadataMap.value.set(plan.targetLabel, {
+              ...(existingTargetMeta || { label: plan.targetLabel, updatedAt: Date.now() }),
+              label: plan.targetLabel,
+              aliases: mergedAliases,
+              updatedAt: Date.now(),
+            });
+          }
+        },
+        afterSync: () => {
+          const msg = plan.sourceLabels.length > 1
+            ? `成功将 ${plan.sourceLabels.length} 个标签合并到 "${plan.targetLabel}"`
+            : `成功合并标签 "${plan.sourceLabels[0]}" 到 "${plan.targetLabel}"`;
+          showMessage(msg, 3000, 'info');
+          mergeModal.value.visible = false;
+        },
+      });
     } else {
       showMessage(`部分合并失败: ${res.errors.join('; ')}`, 6000, 'error');
     }
@@ -942,16 +818,15 @@ async function executeBatchTag(payload?: { docIds: string[]; tags: string[] }) {
 
 function onAutoResolveIssue(issue: ITagHealthIssue) {
   autoResolveIssue(issue, allTags.value, async () => {
-    // 一键修复合并成功：按统一身份迁移协议迁移全部被吸收标签的本地引用
     const related = issue.relatedLabels || [];
-    for (const rel of related) {
-      migrateTagReferences(rel, issue.primaryLabel);
-    }
     if (related.length > 0) {
-      migrateFilterByMoves(related.map(l => ({ oldLabel: l, newLabel: issue.primaryLabel })));
-      await persistConfig(savedViews.value);
+      await syncAfterTagIdentityChange(
+        related.map(l => ({ oldLabel: l, newLabel: issue.primaryLabel })),
+        { migrateRefsAndPersist: true },
+      );
+    } else {
+      refreshAllData();
     }
-    refreshAllData();
   });
 }
 
@@ -987,8 +862,32 @@ function migrateFilterByMoves(moves: Array<{ oldLabel: string; newLabel: string 
   }
 }
 
-function migrateActiveFilter(oldLabel: string, newLabel: string) {
-  migrateFilterByMoves([{ oldLabel, newLabel }]);
+/**
+ * 统一的标签身份变更后工作台收口：迁移引用（可选）、同步筛选条件、持久化并刷新全库视图
+ */
+async function syncAfterTagIdentityChange(
+  moves: Array<{ oldLabel: string; newLabel: string }>,
+  options: {
+    migrateRefsAndPersist?: boolean;
+    skipRefresh?: boolean;
+    beforePersist?: () => void;
+    afterSync?: () => void;
+  } = {},
+) {
+  if (options.migrateRefsAndPersist) {
+    for (const m of moves) {
+      migrateTagReferences(m.oldLabel, m.newLabel);
+    }
+  }
+  migrateFilterByMoves(moves);
+  options.beforePersist?.();
+  if (options.migrateRefsAndPersist) {
+    await persistConfig(savedViews.value);
+  }
+  options.afterSync?.();
+  if (!options.skipRefresh) {
+    await refreshAllData();
+  }
 }
 
 /**
@@ -997,7 +896,7 @@ function migrateActiveFilter(oldLabel: string, newLabel: string) {
 async function applyReparentMoves(moves: Array<{ oldLabel: string; newLabel: string }>) {
   const res = await handleBatchReparent(moves);
   if (res.success) {
-    migrateFilterByMoves(moves);
+    await syncAfterTagIdentityChange(moves, { skipRefresh: true });
   }
   return res;
 }
@@ -1005,9 +904,11 @@ async function applyReparentMoves(moves: Array<{ oldLabel: string; newLabel: str
 async function onTreeRenameTag(oldLabel: string, newLabel: string) {
   const res = await handleRenameTag(oldLabel, newLabel, savedViews.value);
   if (res.success) {
-    migrateActiveFilter(oldLabel, newLabel);
-    showMessage(`已成功将标签 "#${oldLabel}#" 重命名为 "#${newLabel}#"！`, 3000, 'info');
-    await refreshAllData();
+    await syncAfterTagIdentityChange([{ oldLabel, newLabel }], {
+      afterSync: () => {
+        showMessage(`已成功将标签 "#${oldLabel}#" 重命名为 "#${newLabel}#"！`, 3000, 'info');
+      },
+    });
   } else {
     showMessage(`重命名失败: ${res.error || '未知错误'}`, 4000, 'error');
   }
@@ -1021,10 +922,12 @@ async function confirmRenameTag(newLabel: string) {
   try {
     const res = await handleRenameTag(oldLabel, newLabel, savedViews.value);
     if (res.success) {
-      migrateActiveFilter(oldLabel, newLabel);
-      showMessage(`已成功将标签 "#${oldLabel}#" 重命名为 "#${newLabel}#"`, 3000, 'info');
-      renameModal.value.visible = false;
-      await refreshAllData();
+      await syncAfterTagIdentityChange([{ oldLabel, newLabel }], {
+        afterSync: () => {
+          showMessage(`已成功将标签 "#${oldLabel}#" 重命名为 "#${newLabel}#"`, 3000, 'info');
+          renameModal.value.visible = false;
+        },
+      });
     } else {
       showMessage(`重命名失败: ${res.error || '未知错误'}`, 4000, 'error');
     }
@@ -1040,83 +943,15 @@ async function handleAutoNormalizeTag(label: string, target?: string) {
   if (!norm || norm === label) return;
   try {
     await TagApiClient.renameTag(label, norm);
-    // 规范化同样改变标签身份：按统一协议迁移本地元数据/标签组/智能视图引用
-    migrateTagReferences(label, norm);
-    migrateActiveFilter(label, norm);
-    await persistConfig(savedViews.value);
-    showMessage(`已成功将标签 "#${label}#" 规范化为 "#${norm}#"`, 3000, 'info');
-    await refreshAllData();
+    await syncAfterTagIdentityChange([{ oldLabel: label, newLabel: norm }], {
+      migrateRefsAndPersist: true,
+      afterSync: () => {
+        showMessage(`已成功将标签 "#${label}#" 规范化为 "#${norm}#"`, 3000, 'info');
+      },
+    });
   } catch (err: any) {
     showMessage(`规范化失败: ${err.message || err}`, 4000, 'error');
   }
-}
-
-// 5. 关联洞察与生命周期
-async function loadGraphData() {
-  beginLoading();
-  try {
-    const res = await TagCooccurrenceService.fetchCooccurrenceGraph(
-      (url: string, data: any) => TagApiClient.request(url, data),
-    );
-    graphData.value = res.graph;
-    tagCombinations.value = res.combinations || [];
-    updateAssociatedTags();
-  } catch (err: any) {
-    showMessage(`加载共现关联失败: ${err.message || err}`, 4000, 'error');
-  } finally {
-    endLoading();
-  }
-}
-
-async function loadTimelineStats(label: string) {
-  try {
-    const timestamps = await TagApiClient.fetchTagTimestamps(label);
-    timelineStats.value = TagTimelineService.calculateTimelineStats(label, timestamps);
-  } catch (err: any) {
-    console.warn('获取时序统计失败', err);
-  }
-}
-
-function onFocusTagChange() {
-  updateAssociatedTags();
-  loadTimelineStats(selectedGraphTag.value);
-}
-
-function updateAssociatedTags() {
-  if (!selectedGraphTag.value) return;
-  associatedTags.value = TagCooccurrenceService.findAssociatedTags(graphData.value, selectedGraphTag.value, 6);
-}
-
-function viewTagNetwork(label: string) {
-  selectedGraphTag.value = label;
-  currentTab.value = 'graph';
-  if (graphData.value.nodes.length === 0) {
-    loadGraphData();
-  } else {
-    updateAssociatedTags();
-  }
-  loadTimelineStats(label);
-}
-
-function combineFilterWithAssociated(tags: string[] | string, tagB?: string) {
-  const targetTags = Array.isArray(tags) ? tags : [tags, ...(tagB ? [tagB] : [])];
-  currentTab.value = 'filter';
-  selectedSmartViewId.value = '';
-  activeFilter.value = TagFilterEngine.resetFilterWithTags(targetTags);
-  runQuery();
-}
-
-function handleSaveAsGroup(tags: string[]) {
-  const cleanTags = Array.from(new Set(tags.filter(Boolean)));
-  groupModal.value = {
-    visible: true,
-    isEdit: false,
-    groupId: undefined,
-    name: cleanTags.join(' + '),
-    color: DEFAULT_GROUP_COLOR,
-    icon: '',
-    tags: cleanTags,
-  };
 }
 
 function openPluginSettings() {

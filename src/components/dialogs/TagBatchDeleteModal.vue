@@ -259,7 +259,7 @@
         type="button"
         class="tm-icon-btn tm-floating-close-btn"
         :disabled="state.executing"
-        title="取消删除"
+        v-tooltip="'取消删除'"
         @click="emit('close')"
       >
         <SyLineIcon name="close" :size="13" />
@@ -272,7 +272,7 @@
 import { computed, ref, watch } from 'vue';
 import SyLineIcon from '../SiyuanTheme/SyLineIcon.vue';
 import { TagDeletionService } from '../../services/TagDeletionService';
-import { stripTagHash } from '../../utils/tagText';
+import { escapeHtml, stripTagHash } from '../../utils/tagText';
 import type { ITagDeleteAffectedBlock, ITagDeleteAffectedDocGroup, TTagDeleteMode } from '../../types/tag';
 import type { IBatchDeleteModalState } from '../../types/ui';
 
@@ -388,15 +388,6 @@ function getBlockDisplayText(block: ITagDeleteAffectedBlock): string {
     return tags || `${block.docTitle}（文档属性）`;
   }
   return TagDeletionService.getBlockThumbnailText(block, props.state.labels);
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 }
 
 function highlightTargetTags(text: string, targetLabels: string[]): string {

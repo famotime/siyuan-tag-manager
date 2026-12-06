@@ -78,5 +78,52 @@ describe('Dock 与插件实例管理 (main.ts) 测试', () => {
       expect(clickSpy).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe('TagManagerPlugin 原生设置写入串行收敛', () => {
+    it('原生设置 confirmCallback 通过 TagConfigStore.updateConfig 写入，与并发更新不互相覆盖', async () => {
+      const { default: TagManagerPlugin } = await import('../src/index');
+      const { TagConfigStore } = await import('../src/services/TagConfigStore');
+      const updateSpy = vi.spyOn(TagConfigStore, 'updateConfig');
+
+      const origDoc = globalThis.document;
+      const selectEl: any = { className: '', innerHTML: '', value: 'strip_hash', addEventListener: vi.fn() };
+      const inputEl: any = { className: '', placeholder: '', value: '*', disabled: false, focus: vi.fn() };
+      (globalThis as any).document = {
+        createElement: (tag: string) => (tag === 'select' ? selectEl : inputEl),
+        querySelector: () => null,
+        querySelectorAll: () => [],
+      };
+
+      try {
+        const plugin = new TagManagerPlugin() as any;
+        let persisted: any = { tagGroups: [{ id: 'g1', name: '保留组', tags: ['vue'] }] };
+        plugin.loadData = async () => JSON.parse(JSON.stringify(persisted));
+        plugin.saveData = async (_name: string, data: any) => {
+          await new Promise(resolve => setTimeout(resolve, 15));
+          persisted = data;
+        };
+        usePlugin(plugin);
+
+        plugin.initNativeSettings({ mode: 'replace_hash', replaceWith: '*' });
+        selectEl.value = 'replace_hash';
+        inputEl.value = ' * ';
+
+        await Promise.all([
+          plugin.setting.confirmCallback(),
+          TagConfigStore.updateConfig({ customTags: ['ConcurrentTag'] }),
+        ]);
+
+        expect(updateSpy).toHaveBeenCalledWith({
+          tagDeleteConfig: { mode: 'replace_hash', replaceWith: '*' },
+        });
+        expect(persisted.tagDeleteConfig).toEqual({ mode: 'replace_hash', replaceWith: '*' });
+        expect(persisted.customTags).toEqual(['ConcurrentTag']);
+        expect(persisted.tagGroups).toEqual([{ id: 'g1', name: '保留组', tags: ['vue'] }]);
+      } finally {
+        (globalThis as any).document = origDoc;
+        updateSpy.mockRestore();
+      }
+    });
+  });
 });
 

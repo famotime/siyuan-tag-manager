@@ -20,7 +20,7 @@
               <span class="tm-preview-label">☀️ Light 亮色</span>
               <div class="tm-preview-capsule-wrap">
                 <span class="tm-preview-capsule" :style="lightPreviewStyle">
-                  {{ state.icon ? `${state.icon} ` : '' }}{{ state.label || '标签' }}
+                  {{ localState.icon ? `${localState.icon} ` : '' }}{{ localState.label || '标签' }}
                 </span>
               </div>
             </div>
@@ -29,7 +29,7 @@
               <span class="tm-preview-label">🌙 Dark 暗黑</span>
               <div class="tm-preview-capsule-wrap">
                 <span class="tm-preview-capsule" :style="darkPreviewStyle">
-                  {{ state.icon ? `${state.icon} ` : '' }}{{ state.label || '标签' }}
+                  {{ localState.icon ? `${localState.icon} ` : '' }}{{ localState.label || '标签' }}
                 </span>
               </div>
             </div>
@@ -44,7 +44,7 @@
               v-if="!showCreatePreset"
               type="button"
               class="b3-button b3-button--text tm-btn-add-preset"
-              title="将当前配色保存为新预设主题"
+              v-tooltip="'将当前配色保存为新预设主题'"
               @click="openCreatePreset"
             >
               <SyLineIcon name="plus" :size="12" />
@@ -69,7 +69,7 @@
               v-for="preset in allPresets"
               :key="preset.id"
               class="tm-preset-card"
-              :class="{ 'is-selected': state.presetId === preset.id, 'is-custom': preset.isCustom }"
+              :class="{ 'is-selected': localState.presetId === preset.id, 'is-custom': preset.isCustom }"
               @click="applyDualThemePreset(preset)"
             >
               <div class="tm-preset-preview">
@@ -91,7 +91,7 @@
                 v-if="preset.isCustom"
                 type="button"
                 class="tm-preset-delete-btn"
-                title="删除此自定义主题"
+                v-tooltip="'删除此自定义主题'"
                 @click.stop="handleRemovePreset(preset.id)"
               >
                 <SyLineIcon name="close" :size="10" />
@@ -106,17 +106,17 @@
           <div class="tm-form-group fn__flex-1">
             <label>背景颜色 (Hex):</label>
             <div class="tm-color-picker-input-wrap">
-              <label class="tm-color-picker-label" title="点击调起系统拾色器">
+              <label class="tm-color-picker-label" v-tooltip="'点击调起系统拾色器'">
                 <input
                   type="color"
                   class="tm-color-input-native"
-                  :value="ensureHex6(state.backgroundColor, '#EBF3FE')"
+                  :value="ensureHex6(localState.backgroundColor, '#EBF3FE')"
                   @input="onNativeBgColorChange"
                 />
-                <span class="tm-color-swatch-circle" :style="{ backgroundColor: state.backgroundColor || '#EBF3FE' }"></span>
+                <span class="tm-color-swatch-circle" :style="{ backgroundColor: localState.backgroundColor || '#EBF3FE' }"></span>
               </label>
               <input
-                v-model="state.backgroundColor"
+                v-model="localState.backgroundColor"
                 class="b3-text-field fn__flex-1 tm-color-hex-input"
                 placeholder="#EBF3FE"
                 @change="onManualColorChange"
@@ -129,7 +129,7 @@
                 :key="c"
                 class="tm-fast-color-dot"
                 :style="{ backgroundColor: c }"
-                :title="`套用底色 ${c}`"
+                v-tooltip="`套用底色 ${c}`"
                 @click="pickBgColor(c)"
               ></span>
             </div>
@@ -139,17 +139,17 @@
           <div class="tm-form-group fn__flex-1" style="margin-left: 12px;">
             <label>文字颜色 (Hex):</label>
             <div class="tm-color-picker-input-wrap">
-              <label class="tm-color-picker-label" title="点击调起系统拾色器">
+              <label class="tm-color-picker-label" v-tooltip="'点击调起系统拾色器'">
                 <input
                   type="color"
                   class="tm-color-input-native"
-                  :value="ensureHex6(state.textColor, '#1A56DB')"
+                  :value="ensureHex6(localState.textColor, '#1A56DB')"
                   @input="onNativeTextColorChange"
                 />
-                <span class="tm-color-swatch-circle" :style="{ backgroundColor: state.textColor || '#1A56DB' }"></span>
+                <span class="tm-color-swatch-circle" :style="{ backgroundColor: localState.textColor || '#1A56DB' }"></span>
               </label>
               <input
-                v-model="state.textColor"
+                v-model="localState.textColor"
                 class="b3-text-field fn__flex-1 tm-color-hex-input"
                 placeholder="#1A56DB"
                 @change="onManualColorChange"
@@ -162,7 +162,7 @@
                 :key="c"
                 class="tm-fast-color-dot"
                 :style="{ backgroundColor: c }"
-                :title="`套用字色 ${c}`"
+                v-tooltip="`套用字色 ${c}`"
                 @click="pickTextColor(c)"
               ></span>
             </div>
@@ -174,18 +174,18 @@
           <div class="tm-section-label-row">
             <label>自定义 Emoji / 符号前缀：</label>
             <button
-              v-if="state.icon"
+              v-if="localState.icon"
               type="button"
               class="b3-button b3-button--text tm-btn-clear-emoji"
-              title="清空已配置的图标"
-              @click="state.icon = ''"
+              v-tooltip="'清空已配置的图标'"
+              @click="localState.icon = ''"
             >
               清空图标
             </button>
           </div>
           <div class="tm-emoji-input-wrap">
             <input
-              v-model="state.icon"
+              v-model="localState.icon"
               class="b3-text-field fn__block"
               placeholder="点击下方候选项或手动输入，例如：🎬, 💡, 🚀, 💻"
             />
@@ -212,8 +212,8 @@
                 :key="emoji"
                 type="button"
                 class="tm-emoji-grid-item"
-                :class="{ 'is-selected': state.icon === emoji }"
-                :title="`使用 ${emoji}`"
+                :class="{ 'is-selected': localState.icon === emoji }"
+                v-tooltip="`使用 ${emoji}`"
                 @click="selectEmoji(emoji)"
               >
                 {{ emoji }}
@@ -225,7 +225,7 @@
         <!-- 5. 别名列表 -->
         <div class="tm-form-group">
           <label>别名列表（逗号分隔，支持拼音首字母如 ytb 检索）：</label>
-          <input v-model="state.aliasesText" class="b3-text-field fn__block" placeholder="例如：油管, 视频平台" />
+          <input v-model="localState.aliasesText" class="b3-text-field fn__block" placeholder="例如：油管, 视频平台" />
         </div>
       </div>
 
@@ -233,21 +233,21 @@
         <button
           type="button"
           class="b3-button b3-button--cancel tm-button--reset"
-          title="将设置的标签主题还原为最初状态（不清空符号前缀和别名列表）"
+          v-tooltip="'将设置的标签主题还原为最初状态（不清空符号前缀和别名列表）'"
           @click="resetTheme"
         >
           重置
         </button>
         <div class="fn__flex-1"></div>
         <button class="b3-button b3-button--cancel" @click="emit('close')">取消</button>
-        <button class="b3-button b3-button--primary" @click="emit('save')">保存并即时生效</button>
+        <button class="b3-button b3-button--primary" @click="handleSave">保存并即时生效</button>
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import SyLineIcon from '../SiyuanTheme/SyLineIcon.vue';
 import {
   DUAL_THEME_COLOR_PRESETS,
@@ -272,11 +272,24 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   (e: 'close'): void;
-  (e: 'save'): void;
+  (e: 'save', payload: IStyleModalState): void;
   (e: 'reset'): void;
   (e: 'save-preset', preset: IColorPreset): void;
   (e: 'remove-preset', presetId: string): void;
 }>();
+
+// 本地编辑态：不再直接突变 props.state，保存时经 save(payload) 事件回传
+const localState = reactive<IStyleModalState>({ ...props.state });
+
+watch(
+  () => props.state,
+  (next) => {
+    if (next?.visible) {
+      Object.assign(localState, next);
+    }
+  },
+  { immediate: true, deep: true },
+);
 
 // 1. 全部可用预设列表（官方预设 + 用户自定义预设）
 const allPresets = computed<IColorPreset[]>(() => {
@@ -296,8 +309,8 @@ function confirmCreatePreset() {
   const name = newPresetName.value.trim();
   if (!name) return;
 
-  const bg = props.state.backgroundColor || '#EBF3FE';
-  const text = props.state.textColor || '#1A56DB';
+  const bg = localState.backgroundColor || '#EBF3FE';
+  const text = localState.textColor || '#1A56DB';
   const derived = TagVisualService.deriveDarkModeStyles(bg, text);
 
   const newPreset: IColorPreset = {
@@ -306,20 +319,20 @@ function confirmCreatePreset() {
     lightBg: bg,
     lightText: text,
     lightBorder: 'rgba(0, 0, 0, 0.1)',
-    darkBg: props.state.darkBackgroundColor || derived.darkBg,
-    darkText: props.state.darkTextColor || derived.darkText,
+    darkBg: localState.darkBackgroundColor || derived.darkBg,
+    darkText: localState.darkTextColor || derived.darkText,
     darkBorder: 'rgba(255, 255, 255, 0.15)',
     isCustom: true,
   };
 
   emit('save-preset', newPreset);
-  props.state.presetId = newPreset.id;
+  localState.presetId = newPreset.id;
   showCreatePreset.value = false;
 }
 
 function handleRemovePreset(presetId: string) {
-  if (props.state.presetId === presetId) {
-    props.state.presetId = '';
+  if (localState.presetId === presetId) {
+    localState.presetId = '';
   }
   emit('remove-preset', presetId);
 }
@@ -336,49 +349,49 @@ function ensureHex6(val?: string, fallback = '#000000'): string {
 }
 
 function syncDarkStyles() {
-  if (props.state.backgroundColor && props.state.textColor) {
-    const derived = TagVisualService.deriveDarkModeStyles(props.state.backgroundColor, props.state.textColor);
-    props.state.darkBackgroundColor = derived.darkBg;
-    props.state.darkTextColor = derived.darkText;
+  if (localState.backgroundColor && localState.textColor) {
+    const derived = TagVisualService.deriveDarkModeStyles(localState.backgroundColor, localState.textColor);
+    localState.darkBackgroundColor = derived.darkBg;
+    localState.darkTextColor = derived.darkText;
   }
 }
 
 function applyDualThemePreset(preset: IColorPreset) {
-  props.state.presetId = preset.id;
-  props.state.backgroundColor = preset.lightBg;
-  props.state.textColor = preset.lightText;
-  props.state.darkBackgroundColor = preset.darkBg;
-  props.state.darkTextColor = preset.darkText;
+  localState.presetId = preset.id;
+  localState.backgroundColor = preset.lightBg;
+  localState.textColor = preset.lightText;
+  localState.darkBackgroundColor = preset.darkBg;
+  localState.darkTextColor = preset.darkText;
 }
 
 function onNativeBgColorChange(event: Event) {
   const target = event.target as HTMLInputElement;
-  props.state.backgroundColor = target.value;
-  props.state.presetId = '';
+  localState.backgroundColor = target.value;
+  localState.presetId = '';
   syncDarkStyles();
 }
 
 function onNativeTextColorChange(event: Event) {
   const target = event.target as HTMLInputElement;
-  props.state.textColor = target.value;
-  props.state.presetId = '';
+  localState.textColor = target.value;
+  localState.presetId = '';
   syncDarkStyles();
 }
 
 function pickBgColor(hex: string) {
-  props.state.backgroundColor = hex;
-  props.state.presetId = '';
+  localState.backgroundColor = hex;
+  localState.presetId = '';
   syncDarkStyles();
 }
 
 function pickTextColor(hex: string) {
-  props.state.textColor = hex;
-  props.state.presetId = '';
+  localState.textColor = hex;
+  localState.presetId = '';
   syncDarkStyles();
 }
 
 function onManualColorChange() {
-  props.state.presetId = '';
+  localState.presetId = '';
   syncDarkStyles();
 }
 
@@ -391,13 +404,13 @@ const currentEmojis = computed(() => {
 });
 
 function selectEmoji(emoji: string) {
-  props.state.icon = emoji;
+  localState.icon = emoji;
 }
 
 // 5. 实时效果对比样式
 const lightPreviewStyle = computed(() => {
-  const bg = props.state.backgroundColor || 'var(--b3-theme-surface-lighter, #f1f3f5)';
-  const color = props.state.textColor || 'var(--b3-theme-on-surface, #333333)';
+  const bg = localState.backgroundColor || 'var(--b3-theme-surface-lighter, #f1f3f5)';
+  const color = localState.textColor || 'var(--b3-theme-on-surface, #333333)';
   return {
     backgroundColor: bg,
     color,
@@ -405,11 +418,11 @@ const lightPreviewStyle = computed(() => {
 });
 
 const darkPreviewStyle = computed(() => {
-  let bg = props.state.darkBackgroundColor;
-  let color = props.state.darkTextColor;
+  let bg = localState.darkBackgroundColor;
+  let color = localState.darkTextColor;
 
-  if (!bg && props.state.backgroundColor && props.state.textColor) {
-    const derived = TagVisualService.deriveDarkModeStyles(props.state.backgroundColor, props.state.textColor);
+  if (!bg && localState.backgroundColor && localState.textColor) {
+    const derived = TagVisualService.deriveDarkModeStyles(localState.backgroundColor, localState.textColor);
     bg = derived.darkBg;
     color = derived.darkText;
   }
@@ -420,18 +433,24 @@ const darkPreviewStyle = computed(() => {
   };
 });
 
-// 6. 重置逻辑 (保留符号前缀和别名)
+// 6. 重置与保存逻辑 (保留符号前缀和别名)
 function resetTheme() {
-  props.state.presetId = '';
-  props.state.backgroundColor = '';
-  props.state.textColor = '';
-  props.state.darkBackgroundColor = '';
-  props.state.darkTextColor = '';
+  localState.presetId = '';
+  localState.backgroundColor = '';
+  localState.textColor = '';
+  localState.darkBackgroundColor = '';
+  localState.darkTextColor = '';
   emit('reset');
+}
+
+function handleSave() {
+  emit('save', { ...localState });
 }
 
 defineExpose({
   resetTheme,
   applyDualThemePreset,
+  handleSave,
+  localState,
 });
 </script>

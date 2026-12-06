@@ -43,3 +43,16 @@ export function escapeSql(str: string): string {
   if (!str) return '';
   return str.replace(/\\/g, '\\\\').replace(/'/g, '\'\'');
 }
+
+/**
+ * HTML 特殊字符转义（用于 v-html 渲染标签高亮前的 XSS 清洗）
+ */
+export function escapeHtml(text: string): string {
+  if (!text) return '';
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}

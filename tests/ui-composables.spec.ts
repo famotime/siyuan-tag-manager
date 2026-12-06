@@ -475,6 +475,126 @@ describe('UI Composables 与状态管理规范化测试', () => {
       expect(tagGroups.value[0].tags).toEqual(['vue', 'ts', 'vite', 'vitest']);
       expect(savedData.tagGroups[0].tags).toEqual(['vue', 'ts', 'vite', 'vitest']);
     });
+
+    it('handleBatchReparent 复用统一迁移协议：目标元数据保留样式合并别名、子标签去重迁移并重放 CSS', async () => {
+      const { usePlugin } = await import('../src/main');
+      const { TagApiClient } = await import('../src/services/TagApiClient');
+      const { TagVisualService } = await import('../src/services/TagVisualService');
+      const { useTagData } = await import('../src/composables/useTagData');
+      const { savedViews } = await import('../src/composables/useTagFilter');
+
+      const renameSpy = vi.spyOn(TagApiClient, 'renameTag').mockResolvedValue(undefined);
+      const fetchSpy = vi.spyOn(TagApiClient, 'fetchAllTags').mockResolvedValue([]);
+      const applyCssSpy = vi.spyOn(TagVisualService, 'applyStyles').mockImplementation(() => {});
+
+      usePlugin({
+        loadData: async () => ({}),
+        saveData: async () => {},
+      } as any);
+
+      try {
+        const { metadataMap, customTags, tagGroups, handleBatchReparent } = useTagData();
+        metadataMap.value = new Map([
+          ['Vue', { label: 'Vue', backgroundColor: '#111111', aliases: ['前端框架'], updatedAt: 1 }],
+          ['Tech/Vue', { label: 'Tech/Vue', textColor: '#42b883', aliases: ['VueJS'], updatedAt: 2 }],
+          ['Vue/Router', { label: 'Vue/Router', icon: '🧭', updatedAt: 3 }],
+        ]);
+        customTags.value = ['Vue', 'Tech/Vue', 'Vue/Router'];
+        tagGroups.value = [
+          { id: 'g1', name: '前端', tags: ['Vue', 'Tech/Vue', 'Vue/Router'], sortOrder: 0 },
+        ];
+        savedViews.value = [
+          {
+            id: 'v1',
+            title: 'Vue 视图',
+            includeTags: ['Vue', 'Vue/Router'],
+            excludeTags: [],
+            optionalTags: [],
+            displayMode: 'card',
+            createdAt: 1,
+          },
+        ];
+
+        const res = await handleBatchReparent([
+          { oldLabel: 'Vue', newLabel: 'Tech/Vue' },
+          { oldLabel: 'Vue/Router', newLabel: 'Tech/Vue/Router' },
+        ]);
+
+        expect(res.success).toBe(true);
+        // 仅根级调用一次内核重命名（子级由内核级联）
+        expect(renameSpy).toHaveBeenCalledTimes(1);
+        expect(renameSpy).toHaveBeenCalledWith('Vue', 'Tech/Vue');
+
+        // 目标已有样式优先保留，源独有样式和别名合并
+        const merged = metadataMap.value.get('Tech/Vue');
+        expect(merged?.backgroundColor).toBe('#111111');
+        expect(merged?.textColor).toBe('#42b883');
+        expect(merged?.aliases).toEqual(expect.arrayContaining(['VueJS', '前端框架']));
+        expect(metadataMap.value.has('Vue')).toBe(false);
+        expect(metadataMap.value.get('Tech/Vue/Router')?.icon).toBe('🧭');
+
+        // 自定义标签与标签组均不残留重复项
+        expect(customTags.value).toEqual(['Tech/Vue', 'Tech/Vue/Router']);
+        expect(tagGroups.value[0].tags).toEqual(['Tech/Vue', 'Tech/Vue/Router']);
+        expect(savedViews.value[0].includeTags).toEqual(['Tech/Vue', 'Tech/Vue/Router']);
+
+        // 迁移后立即重放动态样式
+        expect(applyCssSpy).toHaveBeenCalled();
+      } finally {
+        renameSpy.mockRestore();
+        fetchSpy.mockRestore();
+        applyCssSpy.mockRestore();
+      }
+    });
+
+    it('handleBatchRemoveTags 在空标签列表与异常抛出时安全返回且复位 loading', async () => {
+      const { usePlugin } = await import('../src/main');
+      const { TagDeletionService } = await import('../src/services/TagDeletionService');
+      const { useTagData } = await import('../src/composables/useTagData');
+
+      usePlugin({ loadData: async () => ({}), saveData: async () => {} } as any);
+      const { loading, handleBatchRemoveTags } = useTagData();
+
+      const emptyRes = await handleBatchRemoveTags(['', '  ']);
+      expect(emptyRes).toEqual({ success: true, affectedBlocks: 0, deletedTags: [], errors: [] });
+      expect(loading.value).toBe(false);
+
+      const batchSpy = vi.spyOn(TagDeletionService, 'executeBatchDeleteTags').mockRejectedValue(new Error('SQL boom'));
+      try {
+        const errRes = await handleBatchRemoveTags(['FailTag']);
+        expect(errRes.success).toBe(false);
+        expect(errRes.deletedTags).toEqual([]);
+        expect(errRes.errors[0]).toContain('SQL boom');
+        expect(loading.value).toBe(false);
+      } finally {
+        batchSpy.mockRestore();
+      }
+    });
+
+    it('handleConvertToDoc 成功后委托 TagNavigationService.openBlockTab 打开聚合文档', async () => {
+      const { TagFilterEngine } = await import('../src/services/TagFilterEngine');
+      const { TagDocConverterService } = await import('../src/services/TagDocConverterService');
+      const { TagNavigationService } = await import('../src/services/TagNavigationService');
+      const { useTagData } = await import('../src/composables/useTagData');
+
+      const querySpy = vi.spyOn(TagFilterEngine, 'queryMatchedBlocks').mockResolvedValue([]);
+      const createSpy = vi.spyOn(TagDocConverterService, 'createDocFromTag').mockResolvedValue({
+        success: true,
+        docId: 'doc-moc-1',
+      });
+      const openTabSpy = vi.spyOn(TagNavigationService, 'openBlockTab').mockImplementation(() => {});
+
+      try {
+        await useTagData().handleConvertToDoc('Architecture');
+        expect(openTabSpy).toHaveBeenCalledTimes(1);
+        expect(openTabSpy.mock.calls[0][0]).toBe('doc-moc-1');
+        expect(openTabSpy.mock.calls[0][1]).toBe('doc-moc-1');
+      } finally {
+        querySpy.mockRestore();
+        createSpy.mockRestore();
+        openTabSpy.mockRestore();
+      }
+    });
   });
 
   describe('useTagFilter AND/OR 逻辑切换与即时刷新测试', () => {

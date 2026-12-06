@@ -28,7 +28,7 @@
               class="tm-group-tag-chip"
             >
               <span class="chip-text">#{{ t }}#</span>
-              <button class="chip-del-btn" title="移除该标签" @click="removeTagFromGroup(t)">
+              <button class="chip-del-btn" v-tooltip="'移除该标签'" @click="removeTagFromGroup(t)">
                 <SyLineIcon name="close" :size="10" />
               </button>
             </span>
@@ -92,7 +92,7 @@
         <button class="b3-button b3-button--cancel" @click="emit('close')">取消</button>
         <button
           class="b3-button b3-button--primary"
-          :disabled="!state.name.trim()"
+          :disabled="!name.trim()"
           @click="handleSave"
         >
           {{ state.isEdit ? '保存修改' : '创建标签组' }}

@@ -28,7 +28,7 @@ import {
 import { TagDropService } from '@/services/TagDropService';
 import { TagCompanionService } from '@/services/TagCompanionService';
 import { TagCompanionCache } from '@/services/TagCompanionCache';
-import { TAG_MANAGER_CONFIG_STORAGE } from '@/services/TagConfigStore';
+import { TagConfigStore } from '@/services/TagConfigStore';
 import type { ITagDeleteConfig, TTagDeleteMode } from '@/types/tag';
 import { DEFAULT_TAG_DELETE_CONFIG } from '@/types/tag';
 
@@ -44,8 +44,6 @@ const TAG_MANAGER_ICON_SVG = `<symbol id="iconTagManager" viewBox="0 0 16 16" fi
     <line x1="5.25" y1="11.25" x2="10.25" y2="11.25"/>
   </g>
 </symbol>`;
-
-const STORAGE_NAME = TAG_MANAGER_CONFIG_STORAGE;
 
 let PluginInfo = {
   version: '0.9.0',
@@ -73,8 +71,8 @@ export default class TagManagerPlugin extends Plugin {
     usePlugin(this);
 
     // 3. 加载本地持久化配置并应用动态样式
-    const localData = await this.loadData(STORAGE_NAME).catch(() => null);
-    if (localData && Array.isArray(localData.metadataList)) {
+    const localData = await TagConfigStore.readConfig();
+    if (Array.isArray(localData.metadataList)) {
       const css = TagVisualService.generateCssRules(localData.metadataList);
       TagVisualService.applyStyles(css);
     }
@@ -224,8 +222,8 @@ export default class TagManagerPlugin extends Plugin {
 
   async onDataChanged(_reason?: TPluginDataChangeReason): Promise<void> {
     try {
-      const localData = await this.loadData(STORAGE_NAME).catch(() => null);
-      if (localData && Array.isArray(localData.metadataList)) {
+      const localData = await TagConfigStore.readConfig();
+      if (Array.isArray(localData.metadataList)) {
         const css = TagVisualService.generateCssRules(localData.metadataList);
         TagVisualService.applyStyles(css);
       }
@@ -289,9 +287,7 @@ export default class TagManagerPlugin extends Plugin {
           replaceWith: replaceText,
         };
 
-        const existing = await this.loadData(STORAGE_NAME).catch(() => ({}));
-        await this.saveData(STORAGE_NAME, {
-          ...(existing || {}),
+        await TagConfigStore.updateConfig({
           tagDeleteConfig: newDeleteConfig,
         });
         showMessage('标签管家设置已保存', 3000, 'info');
@@ -313,7 +309,7 @@ export default class TagManagerPlugin extends Plugin {
 
   public openSetting() {
     if (this.settingDeleteSelect && this.settingDeleteInput) {
-      this.loadData(STORAGE_NAME).then((localData) => {
+      TagConfigStore.readConfig().then((localData) => {
         const cfg: ITagDeleteConfig = {
           ...DEFAULT_TAG_DELETE_CONFIG,
           ...(localData?.tagDeleteConfig || {}),

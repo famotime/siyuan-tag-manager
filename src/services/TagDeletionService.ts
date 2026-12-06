@@ -436,7 +436,7 @@ export class TagDeletionService {
       const lines = group.blocks.map((block) => {
         const rawText = TagDeletionService.getBlockThumbnailText(block);
         // 思源双链锚文本不允许换行与未转义英文双引号
-        const sanitized = rawText.replace(/"/g, "'").replace(/\s+/g, ' ').trim();
+        const sanitized = rawText.replace(/"/g, '\'').replace(/\s+/g, ' ').trim();
         const anchor = sanitized.length > 60 ? `${sanitized.slice(0, 57)}...` : sanitized;
         return `- ((${block.id} "${anchor || block.id}"))`;
       });

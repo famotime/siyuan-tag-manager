@@ -65,7 +65,7 @@
           >
             <div class="tm-group-card-header">
               <span class="tm-group-color-dot" :style="{ backgroundColor: group.color || 'var(--b3-theme-primary)' }"></span>
-              <span class="tm-group-name" :title="group.name">{{ group.name }}</span>
+              <span class="tm-group-name" v-tooltip="group.name">{{ group.name }}</span>
               <span class="tm-group-count">{{ group.tags.length }} 标</span>
 
               <div class="tm-group-card-actions">
@@ -748,7 +748,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref } from 'vue';
 import type { ITagItem, ITagGroup } from '../../types/tag';
 import type { IEscapeCloserEntry } from '../../composables/useModalOrchestration';
 import { TagTreeService } from '../../services/TagTreeService';
@@ -760,6 +760,7 @@ import { useInlineRename } from '../../composables/useInlineRename';
 import { useTreeDragDrop } from '../../composables/useTreeDragDrop';
 import { useScrollPersistence } from '../../composables/useScrollPersistence';
 import { useHeatVisualization } from '../../composables/useHeatVisualization';
+import { useTreeMultiSelect } from '../../composables/useTreeMultiSelect';
 import SyLineIcon from '../SiyuanTheme/SyLineIcon.vue';
 
 const props = withDefaults(
@@ -914,21 +915,48 @@ const {
       : emit('batch-reparent', moves),
 });
 
-// 统一多选状态与关闭回调（前置声明以供 Escape 关闭链与节点标题格式化引用）
-const multiSelectedTags = ref<string[]>([...(props.initialSelectedTags || [])]);
-const lastMultiAnchor = ref<string | null>(
-  multiSelectedTags.value.length > 0 ? multiSelectedTags.value[multiSelectedTags.value.length - 1] : null,
-);
-const groupPickerVisible = ref(false);
-const groupPickerPos = ref<{ top: number; left: number }>({ top: 0, left: 0 });
-const multiSelectedSet = computed(() => new Set(multiSelectedTags.value));
-const isMultiSelectMode = computed(() => multiSelectedTags.value.length > 0);
+// 多叉树节点构建并拍平为列表
+const displayTreeNodes = computed(() => {
+  if (!searchKeyword.value.trim()) {
+    const rootNodes = TagTreeService.buildTree(virtualAllTags.value, sortMode.value);
+    return TagTreeService.flattenTree(rootNodes);
+  }
+  const matches = TagPinyinAliasService.matchTags(virtualAllTags.value, searchKeyword.value, 50);
+  const rootNodes = TagTreeService.buildTree(matches.map(m => m.tag), sortMode.value);
+  return TagTreeService.flattenTree(rootNodes);
+});
 
-function clearMultiSelection() {
-  multiSelectedTags.value = [];
-  lastMultiAnchor.value = null;
-  groupPickerVisible.value = false;
-}
+// 统一多选状态与关闭回调（抽离至 useTreeMultiSelect）
+const {
+  multiSelectedTags,
+  groupPickerVisible,
+  groupPickerPos,
+  isMultiSelectMode,
+  clearMultiSelection,
+  toggleGroupPicker,
+  isVirtualNode,
+  isNodeMultiChecked,
+  isNodeMultiIndeterminate,
+  handleUnifiedMultiSelect,
+  selectNodeSubtree,
+  selectAllVisibleMulti,
+  emitBatchFilter,
+  emitBatchRemove,
+  emitBatchMerge,
+  handleAddToExistingGroup,
+  handleCreateGroupFromSelection,
+} = useTreeMultiSelect({
+  allTags: virtualAllTags,
+  tagGroups: () => props.tagGroups || [],
+  getVisibleLabels: () => displayTreeNodes.value.filter(n => isNodeVisible(n)).map(n => n.label),
+  saveCurrentPosition,
+  onBatchFilter: labels => emit('batch-filter-tags', labels),
+  onBatchRemove: labels => emit('batch-remove-tags', labels),
+  onBatchMerge: labels => emit('batch-merge-tags', labels),
+  onBatchAddToGroup: (groupId, labels) => emit('batch-add-to-group', groupId, labels),
+  onBatchCreateGroup: labels => emit('batch-create-group', labels),
+  initialSelectedTags: props.initialSelectedTags || [],
+});
 
 // 本组件局部维护的可关闭面挂入全局 Escape 关闭链（否则按 Esc 会命中回退逻辑折叠整个面板）
 let unregisterEscapeClosers: Array<() => void> = [];
@@ -980,17 +1008,6 @@ const {
   getRankBarColor,
   getRankBarWidth,
 } = useHeatVisualization({ virtualAllTags, heatExpanded });
-
-// 多叉树节点构建并拍平为列表
-const displayTreeNodes = computed(() => {
-  if (!searchKeyword.value.trim()) {
-    const rootNodes = TagTreeService.buildTree(virtualAllTags.value, sortMode.value);
-    return TagTreeService.flattenTree(rootNodes);
-  }
-  const matches = TagPinyinAliasService.matchTags(virtualAllTags.value, searchKeyword.value, 50);
-  const rootNodes = TagTreeService.buildTree(matches.map(m => m.tag), sortMode.value);
-  return TagTreeService.flattenTree(rootNodes);
-});
 
 function handleSearchEnter(e: KeyboardEvent) {
   if (e.isComposing) return;
@@ -1113,92 +1130,6 @@ function handleCloudDragStart(tag: ITagItem, e: DragEvent) {
   startTagDrag(tag.label, e);
 }
 
-// ==========================================
-// 统一多选交互（Ctrl/Shift 与行首复选框完全一致）
-// ==========================================
-function toggleGroupPicker(event: MouseEvent) {
-  if (groupPickerVisible.value) {
-    groupPickerVisible.value = false;
-    return;
-  }
-  const target = event.currentTarget as HTMLElement | null;
-  if (target && typeof window !== 'undefined') {
-    const rect = target.getBoundingClientRect();
-    const popoverWidth = 210;
-    const vw = window.innerWidth || 1024;
-    const vh = window.innerHeight || 800;
-    let left = rect.left;
-    if (left + popoverWidth > vw - 8) {
-      left = rect.right - popoverWidth;
-    }
-    left = Math.max(8, Math.min(left, vw - popoverWidth - 8));
-
-    const estimatedHeight = Math.min(260, 74 + Math.max(1, props.tagGroups?.length || 0) * 30);
-    let top = rect.bottom + 4;
-    if (top + estimatedHeight > vh - 8) {
-      top = Math.max(8, rect.top - estimatedHeight - 4);
-    }
-    groupPickerPos.value = { top, left };
-  }
-  groupPickerVisible.value = true;
-}
-
-watch(
-  () => props.allTags,
-  (tags) => {
-    if (multiSelectedTags.value.length === 0) return;
-    const validSet = new Set(tags.map(t => t.label));
-    const pruned = multiSelectedTags.value.filter(l => validSet.has(l));
-    if (pruned.length !== multiSelectedTags.value.length) {
-      multiSelectedTags.value = pruned;
-      if (pruned.length === 0) {
-        groupPickerVisible.value = false;
-        lastMultiAnchor.value = null;
-      }
-    }
-  },
-);
-
-function isVirtualNode(label: string): boolean {
-  return TagTreeService.isVirtualParentNode(label, virtualAllTags.value);
-}
-
-function isNodeMultiChecked(label: string): boolean {
-  if (isVirtualNode(label)) {
-    const descendants = TagTreeService.collectDescendantRealLabels(label, virtualAllTags.value);
-    return descendants.length > 0 && descendants.every(d => multiSelectedSet.value.has(d));
-  }
-  return multiSelectedSet.value.has(label);
-}
-
-function isNodeMultiIndeterminate(label: string): boolean {
-  if (!isVirtualNode(label)) return false;
-  const descendants = TagTreeService.collectDescendantRealLabels(label, virtualAllTags.value);
-  if (descendants.length === 0) return false;
-  const count = descendants.filter(d => multiSelectedSet.value.has(d)).length;
-  return count > 0 && count < descendants.length;
-}
-
-function handleUnifiedMultiSelect(label: string, event?: MouseEvent) {
-  saveCurrentPosition(label);
-  const visibleLabels = displayTreeNodes.value
-    .filter(n => isNodeVisible(n))
-    .map(n => n.label);
-  const next = TagTreeService.applyMultiSelect({
-    currentSelected: multiSelectedTags.value,
-    anchorLabel: lastMultiAnchor.value,
-    targetLabel: label,
-    visibleLabels,
-    allTags: virtualAllTags.value,
-    shiftKey: Boolean(event?.shiftKey),
-  });
-  multiSelectedTags.value = next.selected;
-  lastMultiAnchor.value = next.anchorLabel;
-  if (next.selected.length === 0) {
-    groupPickerVisible.value = false;
-  }
-}
-
 function handleTreeRowClick(label: string, event: MouseEvent) {
   if (editingLabel.value === label) return;
   const hasModifier = Boolean(event && (event.ctrlKey || event.metaKey || event.shiftKey));
@@ -1207,63 +1138,5 @@ function handleTreeRowClick(label: string, event: MouseEvent) {
     return;
   }
   handleNodeTagClick(label, event);
-}
-
-function selectNodeSubtree(parentLabel: string) {
-  const descendants = TagTreeService.collectDescendantRealLabels(parentLabel, virtualAllTags.value);
-  const merged = new Set(multiSelectedTags.value);
-  for (const d of descendants) {
-    merged.add(d);
-  }
-  multiSelectedTags.value = Array.from(merged);
-  lastMultiAnchor.value = parentLabel;
-}
-
-function selectAllVisibleMulti() {
-  const visibleLabels = displayTreeNodes.value
-    .filter(n => isNodeVisible(n))
-    .map(n => n.label);
-  const next = new Set(multiSelectedTags.value);
-  for (const lbl of visibleLabels) {
-    if (isVirtualNode(lbl)) {
-      for (const d of TagTreeService.collectDescendantRealLabels(lbl, virtualAllTags.value)) {
-        next.add(d);
-      }
-    } else {
-      next.add(lbl);
-    }
-  }
-  multiSelectedTags.value = Array.from(next);
-}
-
-function emitBatchFilter() {
-  if (multiSelectedTags.value.length === 0) return;
-  groupPickerVisible.value = false;
-  saveCurrentPosition();
-  emit('batch-filter-tags', [...multiSelectedTags.value]);
-}
-
-function emitBatchRemove() {
-  if (multiSelectedTags.value.length === 0) return;
-  groupPickerVisible.value = false;
-  emit('batch-remove-tags', [...multiSelectedTags.value]);
-}
-
-function emitBatchMerge() {
-  if (multiSelectedTags.value.length === 0) return;
-  groupPickerVisible.value = false;
-  emit('batch-merge-tags', [...multiSelectedTags.value]);
-}
-
-function handleAddToExistingGroup(groupId: string) {
-  if (multiSelectedTags.value.length === 0) return;
-  emit('batch-add-to-group', groupId, [...multiSelectedTags.value]);
-  groupPickerVisible.value = false;
-}
-
-function handleCreateGroupFromSelection() {
-  if (multiSelectedTags.value.length === 0) return;
-  groupPickerVisible.value = false;
-  emit('batch-create-group', [...multiSelectedTags.value]);
 }
 </script>

@@ -16,6 +16,17 @@ export class Plugin {
   loadData() { return Promise.resolve(null); }
   saveData() { return Promise.resolve(); }
   removeData() { return Promise.resolve(); }
+  openSetting() {}
+}
+
+export class Setting {
+  public confirmCallback?: () => void | Promise<void>;
+  constructor(options?: { confirmCallback?: () => void | Promise<void> }) {
+    this.confirmCallback = options?.confirmCallback;
+  }
+
+  addItem() {}
+  open() {}
 }
 
 export function showMessage() {}

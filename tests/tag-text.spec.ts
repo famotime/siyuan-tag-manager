@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { stripTagHash, parseIalTags, escapeSqlLiteral } from '../src/utils/tagText';
+import { stripTagHash, parseIalTags, escapeSqlLiteral, escapeHtml } from '../src/utils/tagText';
 import { TagFilterEngine } from '../src/services/TagFilterEngine';
 import { TagCreationService } from '../src/services/TagCreationService';
 
@@ -105,6 +105,16 @@ describe('标签文本统一工具', () => {
       expect(TagCreationService.cleanTag('#tech#')).toBe('tech');
       expect(TagCreationService.cleanTag(' #tech# ')).toBe('tech');
       expect(TagCreationService.cleanTag('#a/b#')).toBe('a/b');
+    });
+  });
+
+  describe('escapeHtml · HTML 特殊字符转义', () => {
+    it('转义 & < > " \' 防止 v-html XSS 注入', () => {
+      expect(escapeHtml('<script>alert("xss")</script> & \'test\'')).toBe(
+        '&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt; &amp; &#39;test&#39;',
+      );
+      expect(escapeHtml('')).toBe('');
+      expect(escapeHtml('普通文本 #标签#')).toBe('普通文本 #标签#');
     });
   });
 });

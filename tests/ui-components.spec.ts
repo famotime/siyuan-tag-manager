@@ -225,7 +225,7 @@ describe('UI 模块化拆分与组件集成契约测试', () => {
     expect(html).toContain('tm-node-actions');
   });
 
-  it('TagStyleModal 渲染时应包含重置按钮，且重置行为仅清空色彩主题并保留符号前缀和别名', async () => {
+  it('TagStyleModal 渲染时应包含重置按钮，且重置行为仅清空本地色彩主题并保留符号前缀、别名与宿主 state 不可变', async () => {
     const { renderToString } = await import('vue/server-renderer');
     const { createSSRApp, reactive } = await import('vue');
 
@@ -241,59 +241,67 @@ describe('UI 模块化拆分与组件集成契约测试', () => {
       aliasesText: '别名1, 别名2',
     });
 
-    const app = createSSRApp(TagStyleModal, { state });
-    const html = await renderToString(app);
+    const html = await renderComponent(TagStyleModal, { state });
 
     // 1. 验证渲染包含重置按钮
     expect(html).toContain('tm-button--reset');
     expect(html).toContain('重置');
 
-    // 2. 验证 TagStyleModal 的 setup 暴露方法与重置逻辑
-    let resetHandler: (() => void) | undefined;
-    let emittedEvent = '';
+    // 2. 验证 TagStyleModal 的 setup 暴露方法与重置/保存单向数据流
+    let exposedMethods: any;
+    const emitted: Array<{ event: string; payload: any }> = [];
     const testApp = createSSRApp({
       setup() {
-        let exposedMethods: any;
         (TagStyleModal as any).setup(
-          { state },
+          { state, customPresets: [] },
           {
-            emit: (e: string) => {
-              emittedEvent = e;
+            emit: (e: string, payload?: any) => {
+              emitted.push({ event: e, payload });
             },
             expose: (exp: any) => {
               exposedMethods = exp;
             },
           },
         );
-        resetHandler = exposedMethods?.resetTheme;
         return () => null;
       },
     });
 
     await renderToString(testApp, { modules: new Set() });
 
-    expect(typeof resetHandler).toBe('function');
+    expect(typeof exposedMethods?.resetTheme).toBe('function');
     // 执行重置
-    resetHandler!();
+    exposedMethods.resetTheme();
 
-    // 验证色彩主题相关属性被清空为最初未配置状态
-    expect(state.presetId).toBe('');
-    expect(state.backgroundColor).toBe('');
-    expect(state.textColor).toBe('');
-    expect(state.darkBackgroundColor).toBe('');
-    expect(state.darkTextColor).toBe('');
+    // 宿主 props.state 不可被直接突变
+    expect(state.presetId).toBe('ocean-blue');
+    expect(state.backgroundColor).toBe('#EBF3FE');
+    expect(state.textColor).toBe('#1A56DB');
 
-    // 验证核心资产：符号前缀与别名列表完好保留
-    expect(state.icon).toBe('🚀');
-    expect(state.aliasesText).toBe('别名1, 别名2');
+    // 本地编辑态色彩已清空，同时符号前缀与别名列表完好保留
+    const localState = exposedMethods.localState;
+    expect(localState.presetId).toBe('');
+    expect(localState.backgroundColor).toBe('');
+    expect(localState.textColor).toBe('');
+    expect(localState.darkBackgroundColor).toBe('');
+    expect(localState.darkTextColor).toBe('');
+    expect(localState.icon).toBe('🚀');
+    expect(localState.aliasesText).toBe('别名1, 别名2');
 
-    // 验证成功触发 reset 事件通知
-    expect(emittedEvent).toBe('reset');
+    // 触发保存时通过 payload 回传最终编辑值
+    exposedMethods.handleSave();
+    expect(emitted.some(e => e.event === 'reset')).toBe(true);
+    const saveCall = emitted.find(e => e.event === 'save');
+    expect(saveCall?.payload).toMatchObject({
+      presetId: '',
+      backgroundColor: '',
+      icon: '🚀',
+      aliasesText: '别名1, 别名2',
+    });
   });
 
   it('TagStyleModal 增强特性测试：包含双主题实时胶囊对比、可视化拾色器、常用色板、分类 Emoji 候选项与自定义主题预设', async () => {
-    const { renderToString } = await import('vue/server-renderer');
-    const { createSSRApp, reactive } = await import('vue');
+    const { reactive } = await import('vue');
 
     const state = reactive({
       visible: true,
@@ -321,8 +329,7 @@ describe('UI 模块化拆分与组件集成契约测试', () => {
       },
     ];
 
-    const app = createSSRApp(TagStyleModal, { state, customPresets });
-    const html = await renderToString(app);
+    const html = await renderComponent(TagStyleModal, { state, customPresets });
 
     // 1. 验证双主题实时对比预览区域
     expect(html).toContain('tm-preview-section');
