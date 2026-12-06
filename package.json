@@ -10,6 +10,8 @@
   "scripts": {
     "dev": "vite build --watch",
     "release": "node ./release.js",
+    "release:changelog": "node ./release.js --mode=changelog",
+    "release:draft": "node ./release.js --mode=changelog --draft",
     "release:manual": "node ./release.js --mode=manual",
     "release:patch": "node ./release.js --mode=patch",
     "release:minor": "node ./release.js --mode=minor",
@@ -17,7 +19,8 @@
     "build": "vite build",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "vue-tsc --noEmit -p tsconfig.json --noUnusedLocals false --noUnusedParameters false"
+    "typecheck": "vue-tsc --noEmit -p tsconfig.json --noUnusedLocals false --noUnusedParameters false",
+    "changelog:extract": "node ./scripts/extract-changelog.mjs"
   },
   "dependencies": {
     "pinyin-match": "^1.2.10",
@@ -42,5 +45,6 @@
     "vite-plugin-zip-pack": "^1.0.5",
     "vitest": "^5.0.2",
     "vue-tsc": "^3.3.14"
-  }
+  },
+  "packageManager": "pnpm@10.18.3"
 }
