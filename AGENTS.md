@@ -16,15 +16,14 @@
 - **UI 表现层**：
   - `src/App.vue`：轻量工作台骨架（顶栏、Tab 导航路由与弹窗挂载宿主）；
   - `src/components/tabs/`：4 大工作台 Tab（`TagTreeView` 资产树、`TagFilterView` 多维筛选、`TagGraphView` 认知图谱、`TagHygieneView` 健康治理）；
-  - `src/components/dialogs/`：弹窗与右键菜单（`TagStyleModal`、`TagSaveViewModal`、`TagBatchModal`、`TagMergeModal`、`TagRowMenu`）；
+  - `src/components/dialogs/`：12 个弹窗与浮动菜单（含 `TagBatchDeleteModal`、`TagConfirmModal`、`TagSettingsModal`、`TagStyleModal`、`TagBatchModal`、`TagGroupModal`、`TagMergeModal` 等）；
   - `src/components/SiyuanTheme/`：`SyLineIcon.vue`（防 CSS 污染显式线框图标）与 `icons.ts`。
 - **状态与逻辑复用层 (Composables)**：
-  - `src/composables/useTagData.ts`：全库标签、元数据、删除与升格文档；
-  - `src/composables/useTagFilter.ts`：多维布尔筛选条件池、卡片检索、智能视图；
-  - `src/composables/useTagHygiene.ts`：健康体检评分、问题识别与一键合并修复。
-- **纯领域服务层 (Services)**：
-  - `src/services/TagApiClient.ts`：思源 SQL/HTTP 适配客户端（含鉴权与降级）；
-  - 其他 22 个纯 TypeScript 领域服务位于 `src/services/*.ts`，无 UI 依赖。
+  - `src/composables/*.ts`（13 个）：核心资产/筛选/体检（`useTagData`、`useTagDeletion`、`useTagFilter`、`useTagHygiene`）及子域交互（`useBatchDeleteFlow`、`useGraphInsights`、`useModalOrchestration`、`useDocSelection`、`useTreeMultiSelect` 等）。
+- **纯领域服务与基础设施层 (Services)**：
+  - `src/services/TagApiClient.ts`：思源 SQL/HTTP 适配客户端（唯一 `fetch` 出口，含鉴权与降级）；
+  - `src/services/TagConfigStore.ts`：配置统一串行存储（唯一写入口，读-合并-写）；
+  - 其他 21 个纯 TypeScript 领域服务位于 `src/services/*.ts`，无 UI 依赖。
 - **设计系统与全局样式**：
   - `src/index.scss`：主样式入口，声明双主题 WCAG AA+ 变量；
   - `src/styles/components.scss`：工作台与所有组件共用样式；
@@ -33,7 +32,7 @@
 ## 3. 开发与测试常用命令
 
 ```bash
-pnpm test        # 运行 Vitest 单元测试 (31 套用例文件，330 个测试)
+pnpm test        # 运行 Vitest 单元测试 (37 套用例文件，411 个测试)
 pnpm build       # 执行生产打包 (产物位于 dist/，生成 package.zip)
 pnpm typecheck   # 静态类型检查 (tsc --noEmit)
 pnpm dev         # 监听模式热重载构建

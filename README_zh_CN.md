@@ -1,6 +1,6 @@
 # 🏷️ 思源笔记 · 标签管家 (Tag Manager)
 
-[![Version](https://img.shields.io/badge/version-0.9.0-blue.svg)](https://github.com/famotime/siyuan-tag-manager)
+[![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)](https://github.com/famotime/siyuan-tag-manager)
 [![SiYuan](https://img.shields.io/badge/SiYuan->=v3.8.5-6366f1.svg)](https://b3log.org/siyuan/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](./LICENSE)
 [![Theme](https://img.shields.io/badge/theme-Dark%20%7C%20Light%20Adaptive-teal.svg)](https://github.com/famotime/siyuan-tag-manager)
@@ -203,10 +203,10 @@
 
 ## 🛠️ 工程架构与开发
 
-代码库遵循严格的分层架构：**表现层**（Vue SFC）→ **状态编排层**（9 个可复用 Composable）→ **纯领域服务层**（21 个零 UI 依赖的 TypeScript 模块）→ **基础设施层**（`TagApiClient` 统一传输、`TagConfigStore` 配置持久化）→ **共享工具层**（`utils/tagText.ts` 为标签文本处理全库唯一实现）。
+代码库遵循严格的分层架构：**表现层**（Vue SFC）→ **状态编排层**（13 个可复用 Composable）→ **纯领域服务层**（21 个零 UI 依赖的 TypeScript 模块）→ **基础设施层**（`TagApiClient` 统一传输、`TagConfigStore` 串行配置持久化）→ **共享工具层**（`utils/tagText.ts`、`utils/clipboard.ts` 等）。
 
 ```bash
-pnpm test        # Vitest 全量测试（31 套 / 328 用例）
+pnpm test        # Vitest 全量测试（37 套 / 411 用例）
 pnpm typecheck   # TypeScript 静态类型检查
 pnpm build       # 生产打包（dist/ + package.zip）
 pnpm dev         # 监听模式热重载构建

@@ -1,6 +1,6 @@
 # 🏷️ SiYuan Note · Tag Manager
 
-[![Version](https://img.shields.io/badge/version-0.9.0-blue.svg)](https://github.com/famotime/siyuan-tag-manager)
+[![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)](https://github.com/famotime/siyuan-tag-manager)
 [![SiYuan](https://img.shields.io/badge/SiYuan->=v3.8.5-6366f1.svg)](https://b3log.org/siyuan/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](./LICENSE)
 [![Theme](https://img.shields.io/badge/theme-Dark%20%7C%20Light%20Adaptive-teal.svg)](https://github.com/famotime/siyuan-tag-manager)
@@ -197,10 +197,10 @@ Step 1: Vault Audit ───────────────> Step 2: Daily
 
 ## 🛠️ Development & Architecture
 
-The codebase follows a strict layered architecture: **Presentation** (Vue SFCs) → **Composables** (9 reusable state/logic units) → **Domain Services** (21 pure TypeScript modules, zero UI dependency) → **Infrastructure** (`TagApiClient` transport, `TagConfigStore` persistence) → **Shared utils** (`utils/tagText.ts` as the single source for tag text handling).
+The codebase follows a strict layered architecture: **Presentation** (Vue SFCs) → **Composables** (13 reusable state/logic units) → **Domain Services** (21 pure TypeScript modules, zero UI dependency) → **Infrastructure** (`TagApiClient` transport, `TagConfigStore` serialized persistence) → **Shared utils** (`utils/tagText.ts`, `utils/clipboard.ts`).
 
 ```bash
-pnpm test        # Vitest suite: 31 spec files / 328 tests
+pnpm test        # Vitest suite: 37 spec files / 411 tests
 pnpm typecheck   # TypeScript static check
 pnpm build       # Production bundle (dist/ + package.zip)
 pnpm dev         # Watch mode with hot rebuild
